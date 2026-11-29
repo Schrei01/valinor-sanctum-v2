@@ -16,6 +16,17 @@ class DebtorSummary {
   final bool hasOpening;
 }
 
+class DebtorChargeProduct {
+  const DebtorChargeProduct({
+    required this.name,
+    required this.quantity,
+    required this.unitPriceMinor,
+    required this.totalMinor,
+  });
+  final String name;
+  final int quantity, unitPriceMinor, totalMinor;
+}
+
 class DebtorCharge {
   const DebtorCharge({
     required this.receivableId,
@@ -28,6 +39,9 @@ class DebtorCharge {
     this.historyOrder = 0,
     this.isOpening = false,
     this.debtorId,
+    this.products = const [],
+    this.saleTotalMinor,
+    this.isLoan = false,
   });
   final String receivableId, label, nameSnapshot;
   final DateTime occurredAtUtc;
@@ -39,6 +53,12 @@ class DebtorCharge {
   final int historyOrder;
   final bool isOpening;
   final String? debtorId;
+
+  /// Historical sale snapshots, grouped once per product, including the portion
+  /// covered at checkout when the original account used partial payment/bono.
+  final List<DebtorChargeProduct> products;
+  final int? saleTotalMinor;
+  final bool isLoan;
 }
 
 class DebtorPayment {

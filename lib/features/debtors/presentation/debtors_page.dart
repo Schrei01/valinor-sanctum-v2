@@ -26,6 +26,7 @@ class _DebtorsPageState extends State<DebtorsPage> {
   String? _selectedId, _optionId;
   String _query = '';
   int _chargePage = 0, _paymentPage = 0;
+  final _expandedCharges = <String>{};
   String _money(int n) => inventoryMoney(n, widget.profile);
   String _textAmount(int n) => Money.fromMinorUnits(
     n,
@@ -55,6 +56,7 @@ class _DebtorsPageState extends State<DebtorsPage> {
       _amount.clear();
       _chargePage = 0;
       _paymentPage = 0;
+      _expandedCharges.clear();
     });
   }
 
@@ -545,19 +547,52 @@ class _DebtorsPageState extends State<DebtorsPage> {
               const Text('No hay deudas registradas para esta persona.'),
             for (final d in charges.skip(chargePage * 10).take(10))
               Padding(
+                key: ValueKey('debtor-charge-${d.receivableId}'),
                 padding: const EdgeInsets.symmetric(vertical: 8),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      '${d.isOpening ? 'Saldo anterior' : d.label} · ${_date(d.occurredAtUtc)}',
-                    ),
-                    Text(
-                      key: ValueKey('debtor-charge-history-${d.receivableId}'),
-                      'Valor fiado: ${_money(d.originalCreditMinor)} · Deuda anterior: ${d.balanceBeforeMinor == null ? 'Sin información' : _money(d.balanceBeforeMinor!)}',
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                '${d.isOpening ? 'Saldo anterior' : d.label} · ${_date(d.occurredAtUtc)}',
+                              ),
+                              Text(
+                                key: ValueKey(
+                                  'debtor-charge-history-${d.receivableId}',
+                                ),
+                                'Valor fiado: ${_money(d.originalCreditMinor)} · Deuda anterior: ${d.balanceBeforeMinor == null ? 'Sin información' : _money(d.balanceBeforeMinor!)}',
+                              ),
+                            ],
+                          ),
+                        ),
+                        IconButton(
+                          key: ValueKey(
+                            'debtor-charge-products-${d.receivableId}',
+                          ),
+                          tooltip: _expandedCharges.contains(d.receivableId)
+                              ? 'Ocultar productos'
+                              : 'Ver productos',
+                          isSelected: _expandedCharges.contains(d.receivableId),
+                          icon: const Icon(Icons.expand_more),
+                          selectedIcon: const Icon(Icons.expand_less),
+                          onPressed: () => setState(() {
+                            if (!_expandedCharges.add(d.receivableId)) {
+                              _expandedCharges.remove(d.receivableId);
+                            }
+                          }),
+                        ),
+                      ],
                     ),
                     if (d.nameSnapshot != person.name)
                       Text('Registrada originalmente como ${d.nameSnapshot}'),
+                    if (_expandedCharges.contains(d.receivableId))
+                      _chargeProducts(d),
                   ],
                 ),
               ),
@@ -588,6 +623,79 @@ class _DebtorsPageState extends State<DebtorsPage> {
       ),
     );
   }
+
+  Widget _chargeProducts(DebtorCharge charge) => Container(
+    key: ValueKey('debtor-charge-product-detail-${charge.receivableId}'),
+    width: double.infinity,
+    margin: const EdgeInsets.only(top: 8),
+    padding: const EdgeInsets.all(12),
+    decoration: BoxDecoration(
+      color: Theme.of(context).colorScheme.surfaceContainerLow,
+      borderRadius: BorderRadius.circular(8),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Productos de la compra',
+          style: Theme.of(context).textTheme.titleSmall,
+        ),
+        const SizedBox(height: 8),
+        if (charge.products.isEmpty)
+          Text(
+            charge.isOpening
+                ? 'Esta deuda anterior se registró sin detalle de productos.'
+                : charge.isLoan
+                ? 'Este préstamo desde Inversión no proviene de una compra de productos.'
+                : 'No hay detalle de productos disponible para esta deuda.',
+          ),
+        for (final product in charge.products)
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        product.name,
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                      Text(
+                        'Cantidad: ${GroupedNumberFormatter.format('${product.quantity}')} · PVP: ${_money(product.unitPriceMinor)}',
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Text(_money(product.totalMinor)),
+              ],
+            ),
+          ),
+        if (charge.saleTotalMinor != null && charge.products.isNotEmpty) ...[
+          const Divider(),
+          FinancialTotal(
+            label: 'Total de la compra',
+            value: _money(charge.saleTotalMinor!),
+          ),
+          const SizedBox(height: 8),
+          FinancialTotal(
+            label: 'Valor fiado',
+            value: _money(charge.originalCreditMinor),
+          ),
+          if (charge.saleTotalMinor! > charge.originalCreditMinor)
+            const Padding(
+              padding: EdgeInsets.only(top: 8),
+              child: Text(
+                'La compra incluye pagos o bono. Solo el valor fiado aumentó esta deuda.',
+              ),
+            ),
+        ],
+      ],
+    ),
+  );
 
   Widget _unassigned(DebtorsSnapshot data) {
     final unassigned = data.charges
