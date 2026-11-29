@@ -234,6 +234,12 @@ void main() {
         15000,
       ]);
       expect(history.first.remainingMinor, 3000);
+      expect(history.first.isOpening, isTrue);
+      expect(history.first.products, isEmpty);
+      expect(history.first.saleTotalMinor, isNull);
+      expect(history[1].isLoan, isTrue);
+      expect(history[1].products, isEmpty);
+      expect(history[1].saleTotalMinor, isNull);
       for (final c in history.take(3)) {
         expect(c.balanceBeforeMinor, oldBefore[c.receivableId]);
       }
@@ -321,9 +327,119 @@ void main() {
       final history = (await store.load()).charges;
       final saleCharge = history.singleWhere((c) => c.label == 'Ana');
       expect(saleCharge.originalCreditMinor, 4000);
+      expect(saleCharge.saleTotalMinor, 10000);
+      expect(saleCharge.products.single.name, 'Producto sintético');
+      expect(saleCharge.products.single.quantity, 1);
+      expect(saleCharge.products.single.totalMinor, 10000);
       expect(saleCharge.balanceBeforeMinor, 3000);
       expect(history.last.balanceBeforeMinor, 7000);
       expect((await store.load()).debtors.single.balanceMinor, 9000);
+    },
+  );
+  test(
+    'sale details use immutable names/prices, preserve quantities across split payments and remain after repayments',
+    () async {
+      await stock();
+      final id = await person('Comprador');
+      final inventory = SqliteInventoryStore(app, synthetic: true);
+      await inventory.saveProduct(
+        const CatalogProduct(id: 'pass', name: 'Pasadía', listPriceMinor: 5000),
+      );
+      final draft = QuickSaleAccount(
+        id: 'detail',
+        label: 'Compra original',
+        customerName: 'Comprador',
+        debtorId: id,
+        revision: 0,
+        status: 'open',
+        updatedAtUtc: at,
+        lines: const [
+          QuickSaleLine(
+            id: 'detail-product',
+            productId: 'product',
+            quantityText: '2',
+            unitPriceMinor: 10000,
+          ),
+          QuickSaleLine(
+            id: 'detail-pass',
+            productId: 'pass',
+            unitPriceMinor: 5000,
+          ),
+        ],
+      );
+      final lines = allocateAccountPayments(draft, const [
+        QuickLinePaymentPart('quick-default:EFECTIVO', 10000),
+        QuickLinePaymentPart(QuickPaymentOption.creditId, 15000),
+      ]);
+      final account = await quick.saveAccount(
+        SaveQuickSaleAccount(
+          id: draft.id,
+          label: draft.label,
+          customerName: draft.customerName,
+          debtorId: id,
+          expectedRevision: 0,
+          lines: lines,
+          paymentMode: 'split',
+          paymentSplitBasis: quickConsumptionKey(lines),
+        ),
+      );
+      await quick.prepareSale(
+        commandId: 'detail-sale',
+        accountId: account.id,
+        expectedRevision: account.revision,
+        occurredAtUtc: at.add(const Duration(minutes: 10)),
+      );
+      await quick.confirmPrepared('detail-sale');
+      await inventory.saveProduct(
+        const CatalogProduct(
+          id: 'product',
+          name: 'Nuevo nombre',
+          listPriceMinor: 90000,
+          isActive: false,
+        ),
+      );
+      await pay(id, 5000);
+      final before = await snapshot();
+      final data = await store.load();
+      expect(
+        await snapshot(),
+        before,
+        reason: 'Reading sale details must not change any stored row',
+      );
+      final charge = data.charges.singleWhere((c) => c.debtorId == id);
+      expect(
+        {
+          for (final p in charge.products)
+            p.name: (p.quantity, p.unitPriceMinor, p.totalMinor),
+        },
+        {'Producto sintético': (2, 10000, 20000), 'Pasadía': (1, 5000, 5000)},
+      );
+      expect(charge.saleTotalMinor, 25000);
+      expect(charge.originalCreditMinor, 15000);
+      expect(charge.remainingMinor, 10000);
+      expect(charge.isLoan, isFalse);
+      expect(() => charge.products.clear(), throwsUnsupportedError);
+      await person('Otra');
+      expect(
+        (await store.load()).charges.where((c) => c.debtorId != id),
+        isEmpty,
+      );
+    },
+  );
+  test(
+    'old per-line mixed payments show full purchase once rather than counting tender quantities twice',
+    () async {
+      await stock();
+      final id = await person('Mixta');
+      await sale('a', id, mixed: true);
+      final charge = (await store.load()).charges.singleWhere(
+        (c) => c.debtorId == id,
+      );
+      expect(charge.saleTotalMinor, 20000);
+      expect(charge.originalCreditMinor, 10000);
+      expect(charge.products, hasLength(1));
+      expect(charge.products.single.quantity, 2);
+      expect(charge.products.single.totalMinor, 20000);
     },
   );
   test(

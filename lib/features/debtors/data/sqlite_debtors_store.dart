@@ -33,6 +33,22 @@ class SqliteDebtorsStore implements DebtorsStore {
         'SELECT debtor.*,EXISTS(SELECT 1 FROM debtor_openings WHERE debtor_id=debtor.id) has_opening FROM debtors debtor ORDER BY name COLLATE NOCASE,id',
       );
       final originalRows = await _receivables(txn);
+      final products = <String, List<DebtorChargeProduct>>{};
+      for (final line in await txn.rawQuery('''
+SELECT receivable.id receivable_id,line.name_snapshot,line.quantity,line.unit_price_minor,line.total_minor
+FROM customer_receivable_balances receivable
+JOIN sale_lines line ON line.sale_id=receivable.origin_document_id
+ORDER BY receivable.id,line.sequence
+''')) {
+        (products[line['receivable_id'] as String] ??= []).add(
+          DebtorChargeProduct(
+            name: line['name_snapshot'] as String,
+            quantity: line['quantity'] as int,
+            unitPriceMinor: line['unit_price_minor'] as int,
+            totalMinor: line['total_minor'] as int,
+          ),
+        );
+      }
       final voucherDocs = <String>{}, voucherAmounts = <String, int>{};
       if ((await txn.rawQuery('PRAGMA user_version')).single.values.single
               as int >=
@@ -81,6 +97,11 @@ class SqliteDebtorsStore implements DebtorsStore {
             historyOrder: r['document_order'] as int,
             isOpening: r['is_opening'] == 1,
             debtorId: person,
+            products: List.unmodifiable(
+              products[r['id']] ?? const <DebtorChargeProduct>[],
+            ),
+            saleTotalMinor: r['sale_total_minor'] as int?,
+            isLoan: r['is_loan'] == 1,
           ),
         );
       }
@@ -790,6 +811,7 @@ JOIN journal_lines line ON line.entry_id=entry.id WHERE document.status='posted'
     DatabaseExecutor txn,
   ) => txn.rawQuery(
     '''SELECT balance.*,link.debtor_id,document.rowid document_order,request.command_id quick_request_id,
+ sale.receivable_minor sale_total_minor,CASE WHEN loan.document_id IS NULL THEN 0 ELSE 1 END is_loan,
  coalesce(sale.label_snapshot,CASE WHEN loan.document_id IS NOT NULL THEN 'Préstamo desde inversión' ELSE 'Saldo anterior' END) label,CASE WHEN opening.document_id IS NULL THEN 0 ELSE 1 END is_opening,
  CASE WHEN request.command_id IS NOT NULL AND json_valid(request.canonical_payload) AND json_extract(request.canonical_payload,'\$.version') IN(2,3,4)
  THEN json_extract(request.canonical_payload,'\$.creditMinor') ELSE balance.initial_minor END credit_minor

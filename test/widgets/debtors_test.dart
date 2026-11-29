@@ -107,6 +107,118 @@ void main() {
 
   for (final width in [1120.0, 400.0]) {
     testWidgets(
+      'charge products expand independently with historical quantities and partial-payment totals at $width',
+      (t) async {
+        store.legacy = 0;
+        store.people.addAll(const [
+          DebtorSummary(id: 'ana', name: 'Ana', balanceMinor: 15000),
+          DebtorSummary(id: 'bea', name: 'Bea', balanceMinor: 1000),
+        ]);
+        store.charges.add(
+          DebtorCharge(
+            receivableId: 'sale-detail',
+            label: 'Compra fiada',
+            nameSnapshot: 'Ana',
+            occurredAtUtc: DateTime.utc(2026, 11, 29),
+            originalCreditMinor: 15000,
+            remainingMinor: 10000,
+            debtorId: 'ana',
+            saleTotalMinor: 25000,
+            products: const [
+              DebtorChargeProduct(
+                name: 'Bebida con nombre original y presentación de prueba',
+                quantity: 2,
+                unitPriceMinor: 10000,
+                totalMinor: 20000,
+              ),
+              DebtorChargeProduct(
+                name: 'Pasadía',
+                quantity: 1,
+                unitPriceMinor: 5000,
+                totalMinor: 5000,
+              ),
+            ],
+          ),
+        );
+        store.charges.add(
+          DebtorCharge(
+            receivableId: 'loan-detail',
+            label: 'Préstamo desde inversión',
+            nameSnapshot: 'Ana',
+            occurredAtUtc: DateTime.utc(2026, 11, 28),
+            originalCreditMinor: 5000,
+            remainingMinor: 5000,
+            debtorId: 'ana',
+            isLoan: true,
+          ),
+        );
+        store.charges.add(
+          DebtorCharge(
+            receivableId: 'opening-detail',
+            label: 'Saldo anterior',
+            nameSnapshot: 'Ana',
+            occurredAtUtc: DateTime.utc(2026, 11, 27),
+            originalCreditMinor: 3000,
+            remainingMinor: 0,
+            debtorId: 'ana',
+            isOpening: true,
+          ),
+        );
+        await open(t, size: Size(width, 1200));
+        await tap(t, find.byKey(const Key('debtor-person-ana')));
+        final button = find.byKey(
+          const Key('debtor-charge-products-sale-detail'),
+        );
+        expect(find.text('Pasadía'), findsNothing);
+        expect(t.widget<IconButton>(button).tooltip, 'Ver productos');
+        await tap(t, button);
+        final detail = find.byKey(
+          const Key('debtor-charge-product-detail-sale-detail'),
+        );
+        expect(detail, findsOneWidget);
+        expect(find.text('Pasadía'), findsOneWidget);
+        expect(find.text('Cantidad: 2 · PVP: COP 100,00'), findsOneWidget);
+        expect(find.text('Total de la compra'), findsOneWidget);
+        expect(find.text('Valor fiado'), findsOneWidget);
+        expect(
+          find.text(
+            'La compra incluye pagos o bono. Solo el valor fiado aumentó esta deuda.',
+          ),
+          findsOneWidget,
+        );
+        await tap(
+          t,
+          find.byKey(const Key('debtor-charge-products-loan-detail')),
+        );
+        expect(
+          find.text(
+            'Este préstamo desde Inversión no proviene de una compra de productos.',
+          ),
+          findsOneWidget,
+        );
+        expect(detail, findsOneWidget);
+        await tap(
+          t,
+          find.byKey(const Key('debtor-charge-products-opening-detail')),
+        );
+        expect(
+          find.text(
+            'Esta deuda anterior se registró sin detalle de productos.',
+          ),
+          findsOneWidget,
+        );
+        await tap(t, button);
+        expect(detail, findsNothing);
+        await tap(t, button);
+        await tap(t, find.byKey(const Key('debtor-person-bea')));
+        expect(find.text('Pasadía'), findsNothing);
+        await tap(t, find.byKey(const Key('debtor-person-ana')));
+        expect(detail, findsNothing);
+        expect(store.inputs, isEmpty);
+        expect(t.takeException(), isNull);
+      },
+    );
+    testWidgets(
       'owner loan validates funding and amount, groups thousands and uses selected person at width $width',
       (t) async {
         store.people.add(
@@ -251,6 +363,11 @@ void main() {
         expect(
           t.widget<Text>(row).data,
           'Valor fiado: COP 200,00 · Deuda anterior: COP 1.000,00',
+        );
+        await tap(t, find.byKey(const Key('debtor-charge-products-history')));
+        expect(
+          find.text('No hay detalle de productos disponible para esta deuda.'),
+          findsOneWidget,
         );
         expect(t.takeException(), isNull);
       },

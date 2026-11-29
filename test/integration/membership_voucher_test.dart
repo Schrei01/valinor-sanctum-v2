@@ -367,6 +367,12 @@ void main() {
       expect(r.creditMinor, 3000);
       expect(r.voucherMinor, 30000);
       final debt = (await SqliteDebtorsStore(app, synthetic: true).load());
+      final chargedPurchase = debt.charges.singleWhere(
+        (c) => c.debtorId == person && c.originalCreditMinor > 0,
+      );
+      expect(chargedPurchase.saleTotalMinor, 40000);
+      expect(chargedPurchase.products.single.quantity, 1);
+      expect(chargedPurchase.products.single.totalMinor, 40000);
       expect(debt.debtors.single.balanceMinor, 3000);
       expect(
         debt.charges
