@@ -98,7 +98,14 @@ void main() {
             AppDatabase.schemaVersion,
           );
           for (final t in tables) {
-            final rows = await app.database.query(t);
+            final rows = (await app.database.query(
+              t,
+            )).map((r) => Map<String, Object?>.from(r)).toList();
+            if (t == 'inventory_movements') {
+              for (final row in rows) {
+                expect(row.remove('purchase_correction_line_id'), isNull);
+              }
+            }
             if (t == 'quick_sales_lines' && fromVersion < 29) {
               for (final row in rows) {
                 if (fromVersion == 27) row.remove('membership_discount');

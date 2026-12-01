@@ -21,7 +21,14 @@ Future<Map<String, String>> facts(DatabaseExecutor db) async => {
     "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
   ))
     t['name'] as String: jsonEncode(
-      (await db.query(t['name'] as String)).map(jsonEncode).toList()..sort(),
+      (await db.query(t['name'] as String)).map((row) {
+        final copy = Map<String, Object?>.from(row);
+        if (t['name'] == 'inventory_movements' &&
+            copy.containsKey('purchase_correction_line_id')) {
+          expect(copy.remove('purchase_correction_line_id'), isNull);
+        }
+        return jsonEncode(copy);
+      }).toList()..sort(),
     ),
 };
 void main() {
@@ -123,18 +130,29 @@ void main() {
           );
           await app.database.transaction(restoreReleasedV22ForFixture);
           final before = await facts(app.database);
-          await expectLater(
-            intake.confirmPrepared('pending'),
-            throwsA(
-              predicate(
-                (e) => e.toString().contains(
-                  futureVoidedExpense
-                      ? 'cannot predate a confirmed money movement'
-                      : 'sufficient representable balance',
+          // The current receiver additionally reads purchase corrections. A
+          // released v22 database has no such facts: expose only an empty read
+          // projection while exercising its exact old funding triggers. Never
+          // change those triggers or the expected failure/rollback behavior.
+          await app.database.execute('''CREATE VIEW purchase_correction_lines AS
+            SELECT CAST(NULL AS TEXT) product_id,CAST(NULL AS TEXT) correction_id,
+              0 outbound_quantity,0 outbound_cost_minor WHERE 0''');
+          try {
+            await expectLater(
+              intake.confirmPrepared('pending'),
+              throwsA(
+                predicate(
+                  (e) => e.toString().contains(
+                    futureVoidedExpense
+                        ? 'cannot predate a confirmed money movement'
+                        : 'sufficient representable balance',
+                  ),
                 ),
               ),
-            ),
-          );
+            );
+          } finally {
+            await app.database.execute('DROP VIEW purchase_correction_lines');
+          }
           expect(
             await facts(app.database),
             before,
