@@ -191,6 +191,7 @@ JOIN journal_entries entry ON entry.document_id=document.id AND entry.status='po
           ReportMovementKind.saleReceipt,
         'customer_collection' => ReportMovementKind.debtorPayment,
         'supplier_payment' => ReportMovementKind.purchasePayment,
+        'purchase_correction_funding' => ReportMovementKind.purchaseCorrection,
         _ => ReportMovementKind.other,
       };
       final concept = switch (kind) {
@@ -202,6 +203,7 @@ JOIN journal_entries entry ON entry.document_id=document.id AND entry.status='po
           'Abono: ${debtorByDoc[doc] ?? collection?['customer_name_snapshot'] ?? 'Cliente'}',
         ReportMovementKind.purchasePayment =>
           'Pago de compra: ${supplier?['supplier_name_snapshot'] ?? 'Proveedor'}',
+        ReportMovementKind.purchaseCorrection => 'Corrección de compra',
         ReportMovementKind.expense => 'Gasto: ${op?['reason'] ?? 'Otro'}',
         ReportMovementKind.eventPayment =>
           'Costo fijo de evento: ${event?['name_snapshot'] ?? correctionPayments[doc]?['name_snapshot'] ?? 'Evento'}',
@@ -864,6 +866,7 @@ JOIN journal_entries entry ON entry.document_id=document.id AND entry.status='po
         ),
         unpricedCashRecords: unpricedOutflows[0],
         unpricedTransferRecords: unpricedOutflows[1],
+        includesPurchaseCorrections: nativeOutflows.includesPurchaseCorrections,
       ),
       warnings: warnings,
     );

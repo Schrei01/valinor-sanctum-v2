@@ -193,6 +193,27 @@ ORDER BY d.occurred_at_utc DESC,d.id,c.id,l.sequence,l.id
       JOIN business_documents d ON d.id=op.document_id AND d.status='posted'
       JOIN journal_entries e ON e.document_id=d.id AND e.status='posted' ''',
     );
+    final purchaseCorrections = await txn.rawQuery(
+      '''
+      SELECT c.document_id,c.amount_minor,d.occurred_at_utc FROM purchase_correction_components c
+      JOIN business_documents d ON d.id=c.document_id AND d.status='posted'
+      JOIN journal_entries e ON e.document_id=d.id AND e.status='posted'
+      WHERE c.kind='funding' AND c.account_id=?''',
+      [InvestmentLedger.accountId],
+    );
+    movements.addAll(
+      purchaseCorrections.map(
+        (r) => TreasuryMovement(
+          id: 'investment:purchase-correction:${r['document_id']}',
+          cashAccountId: InvestmentLedger.optionId,
+          accountName: 'Inversión por recuperar',
+          documentId: r['document_id'] as String,
+          occurredAtUtc: DateTime.parse(r['occurred_at_utc'] as String).toUtc(),
+          concept: 'Corrección de compra',
+          amountMinor: -(r['amount_minor'] as int),
+        ),
+      ),
+    );
     movements.addAll(
       investmentRows.map(
         (r) => TreasuryMovement(
@@ -340,6 +361,7 @@ class _MovementAccumulator {
     final document = row['document_id'] as String;
     final concept = switch (row['type']) {
       'cash_opening' => 'Saldo inicial',
+      'purchase_correction_funding' => 'Corrección de compra',
       'event_creation' => 'Costo de evento: ${row['event_name']}',
       'event_correction_payment' =>
         'Costo fijo adicional: ${row['event_name']}',

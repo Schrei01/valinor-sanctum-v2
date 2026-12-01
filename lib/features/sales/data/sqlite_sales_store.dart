@@ -896,16 +896,9 @@ WHERE l.product_id = ?
 
   static Future<List<_Layer>> _availableLayers(DatabaseExecutor txn) async {
     final rows = await txn.rawQuery('''
-SELECT l.id, l.product_id, l.initial_quantity, l.total_cost_minor,
-       l.acquired_at_utc, l.fifo_sequence, 'purchase' AS source_kind
-FROM cost_layers l
-JOIN inventory_movements m ON m.id = l.inbound_movement_id
-JOIN business_documents d ON d.id = m.document_id AND d.status = 'posted'
-JOIN journal_entries e ON e.document_id = d.id AND e.status = 'posted'
-UNION ALL
 SELECT id, product_id, initial_quantity, total_cost_minor,
        acquired_at_utc, fifo_sequence, source_kind
-FROM inventory_opening_layers
+FROM inventory_effective_layers
 ORDER BY fifo_sequence, id
 ''');
     final allocations = await txn.rawQuery('''
@@ -925,6 +918,10 @@ CASE WHEN allocation.cost_layer_id IS NULL THEN 'opening' ELSE 'purchase' END,
 coalesce(allocation.cost_layer_id,allocation.opening_item_id)
 FROM stock_adjustment_allocations allocation JOIN stock_adjustments part ON part.id=allocation.adjustment_id
 JOIN business_documents d ON d.id=part.document_id AND d.status='posted'
+JOIN journal_entries e ON e.document_id=d.id AND e.status='posted'
+UNION ALL SELECT allocation.id,NULL,0,allocation.quantity,allocation.cost_minor,'purchase',allocation.cost_layer_id
+FROM purchase_correction_allocations allocation JOIN purchase_correction_lines part ON part.id=allocation.line_id
+JOIN business_documents d ON d.id=part.correction_id AND d.status='posted'
 JOIN journal_entries e ON e.document_id=d.id AND e.status='posted'
 ''');
     final consumed = <(String, String), _Totals>{};

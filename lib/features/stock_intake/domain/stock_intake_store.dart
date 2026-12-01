@@ -1,6 +1,7 @@
 import '../../inventory/domain/inventory_store.dart';
 import '../../../core/domain/money.dart';
 part 'purchase_batch.dart';
+part 'purchase_correction.dart';
 
 class IntakePaymentOption {
   const IntakePaymentOption({
@@ -162,6 +163,7 @@ class StockIntakeSnapshot {
     Map<String, ProductIntakeDefaults> productDefaults = const {},
     List<PreparedPurchaseBatch> pendingBatches = const [],
     List<PurchaseBatchEntry> batches = const [],
+    List<PreparedPurchaseCorrection> pendingCorrections = const [],
   }) : categories = List.unmodifiable(categories),
        suppliers = List.unmodifiable(suppliers),
        products = List.unmodifiable(products),
@@ -171,7 +173,9 @@ class StockIntakeSnapshot {
        entries = List.unmodifiable(entries),
        productDefaults = Map.unmodifiable(productDefaults),
        pendingBatches = List.unmodifiable(pendingBatches),
-       batches = List.unmodifiable(batches);
+       batches = List.unmodifiable(batches),
+       pendingCorrections = List.unmodifiable(pendingCorrections);
+  final List<PreparedPurchaseCorrection> pendingCorrections;
   final List<PreparedPurchaseBatch> pendingBatches;
   final List<PurchaseBatchEntry> batches;
   final List<InventoryCategory> categories;

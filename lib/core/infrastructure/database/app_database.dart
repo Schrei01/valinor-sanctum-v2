@@ -224,6 +224,7 @@ class AppDatabase {
     29 => DatabaseSchema.migration29Statements,
     30 => DatabaseSchema.migration30Statements,
     31 => DatabaseSchema.migration31Statements,
+    32 => DatabaseSchema.migration32Statements,
     _ => throw ArgumentError.value(version, 'version'),
   };
 

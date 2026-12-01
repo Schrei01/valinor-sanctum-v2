@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import '../../../core/domain/money.dart';
 import '../../inventory/domain/inventory_store.dart';
 import '../domain/stock_intake_store.dart';
+part 'purchase_correction_controller.dart';
 
 class StockIntakeController extends ChangeNotifier {
   StockIntakeController({required this.store});
@@ -20,6 +21,8 @@ class StockIntakeController extends ChangeNotifier {
   PreparedStockIntake? _localPending;
   PurchaseBatchCommand? _batchPreparation;
   PreparedPurchaseBatch? _localBatch;
+  PurchaseCorrectionCommand? _correctionPreparation;
+  PreparedPurchaseCorrection? _localCorrection;
   CashOpeningCommand? _opening;
   final _resolved = <String>{};
 
@@ -45,6 +48,7 @@ class StockIntakeController extends ChangeNotifier {
       busy ||
       pendingIntakes.isNotEmpty ||
       pendingBatches.isNotEmpty ||
+      pendingCorrections.isNotEmpty ||
       _opening != null;
 
   Future<bool> receiveBatch(PurchaseBatchCommand command) async {
@@ -474,6 +478,32 @@ class StockIntakeController extends ChangeNotifier {
       if (_disposed) return;
       snapshot = next;
       loadError = null;
+      final correction = _localCorrection;
+      if (correction != null) {
+        final persisted = next.pendingCorrections
+            .where((p) => p.command.commandId == correction.command.commandId)
+            .firstOrNull;
+        final saved = next.batches
+            .where(
+              (b) =>
+                  b.command.commandId == correction.command.purchaseId &&
+                  b.revision > correction.command.expectedRevision,
+            )
+            .firstOrNull;
+        if (persisted != null) {
+          _localCorrection = persisted;
+          _correctionPreparation = null;
+        } else if (saved != null) {
+          // Confirm using the original idempotent request: a newer revision
+          // could also belong to another client.
+          await (store as PurchaseCorrectionStore).confirmPurchaseCorrection(
+            correction.command.commandId,
+          );
+          _markCorrectionConfirmed(correction.command.commandId);
+          operationError = null;
+          operationNotice = 'Corrección recuperada como confirmada.';
+        }
+      }
       final batch = _localBatch;
       if (batch != null) {
         if (next.batches.any(

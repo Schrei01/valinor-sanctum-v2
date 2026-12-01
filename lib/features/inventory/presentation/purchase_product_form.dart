@@ -67,6 +67,8 @@ class _PurchaseProductFormState extends State<_PurchaseProductForm> {
   }
 
   int? get enteredCost => _total?.toInt();
+  bool get hasContent =>
+      [_name, _sku, _supplier, _cost, _pvp].any((c) => c.text.isNotEmpty);
   String? get existingCategory => _existing?.categoryId;
   StockIntakeCommand? command({
     required String category,
