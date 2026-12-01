@@ -1,0 +1,11 @@
+# Producción 1.14.0
+
+Publica Desarrollo **0.56.0** con las [reglas de crédito](117-reglas-credito-deudores.md). Una persona con deuda inferior a COP 250.000 puede confirmar el fiado que alcance o supere ese importe. Los siguientes fiados se bloquean hasta pagar toda la deuda. También se bloquea al completar 45 días calendario con deuda continua; los abonos parciales no levantan los bloqueos ni reinician el plazo. Se avisa mediante ventana centrada y alarma sonora Windows, conservando la posibilidad de abonar o comprar sin nuevo fiado.
+
+Compilación **1.14.0+99**, `SANCTUM_ENV=installed`. Lee `%USERPROFILE%\Documents\sanctum2.sqlite3` y `legacy-treasury.json`. La migración **30→31** crea un respaldo verificado antes de cambiar el esquema y conserva los registros históricos. Añade una base inicial de crédito inmutable y reconstruye la situación a partir de los movimientos confirmados posteriores. Las deudas existentes comienzan el plazo el **01/12/2026**; si no se cancelan, su bloqueo por antigüedad será el **15/01/2027 a las 00:00 de Bogotá**. Los saldos que ya alcancen 250.000 se bloquean desde la actualización. No se reemplaza la base ni se cambian fechas históricas.
+
+Instalador: `dist/Valinor-Sanctum-1.14.0-Produccion-Instalar.exe`. No incluye datos privados. El propietario cierra Producción y ejecuta el instalador cuando corresponda; la preparación de esta entrega no instala sobre su programa operativo ni migra su base. No debe copiar la base de Desarrollo a Documentos.
+
+Se conserva Desarrollo **0.56.0+98**, portable, datos y configuración. La verificación del candidato y la entrega final usa ubicaciones privadas en `tmp/release-1140`: instalación, arranque limpio y con snapshot, migración con respaldo, rechazo de actualización con el programa en uso, reinstalación, reapertura y desinstalación conservando BD/JSON. Se comprueban integridad, claves foráneas, filas históricas y concordancia entre paquete e instalación. La última versión de Desarrollo permanece disponible al retirar los artefactos anteriores de Producción.
+
+La publicación exige PR con CI completo aprobado, integración autorizada y reconstrucción desde el commit integrado aprobado, con etiqueta inmutable `prod-1.14.0`. Los resultados efectivos y hashes finales se registran en el PR y en la evidencia privada de la entrega.
