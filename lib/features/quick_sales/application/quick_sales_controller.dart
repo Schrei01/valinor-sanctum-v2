@@ -714,7 +714,6 @@ class QuickSalesController extends ChangeNotifier {
       await _reload();
       return true;
     } on QuickSalesValidationException catch (failure) {
-      if (failure.creditBlock != null) creditAlert.value = failure.creditBlock;
       if (card.preparation != null) {
         card.preparation = null;
         card.pending = null;
@@ -735,6 +734,9 @@ class QuickSalesController extends ChangeNotifier {
       }
       card.error = failure.message;
       await _reload();
+      if (!_disposed && failure.creditBlock != null) {
+        creditAlert.value = failure.creditBlock;
+      }
       return false;
     } catch (_) {
       card.error =

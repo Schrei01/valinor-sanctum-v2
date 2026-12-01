@@ -95,7 +95,7 @@ void main() {
             (await app.database.rawQuery(
               'PRAGMA user_version',
             )).single.values.single,
-            30,
+            AppDatabase.schemaVersion,
           );
           for (final t in tables) {
             final rows = await app.database.query(t);

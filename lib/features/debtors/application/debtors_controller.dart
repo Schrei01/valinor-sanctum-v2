@@ -45,7 +45,7 @@ class DebtorsController extends ChangeNotifier {
   Future<bool> setActive(String id, bool active) => _run(() async {
     await store.setActive(id, active);
     message = active
-        ? 'Persona habilitada para nuevas deudas.'
+        ? 'Persona activada. El crédito conserva las reglas de saldo y antigüedad.'
         : 'Fiado bloqueado. Puede seguir abonando su deuda.';
   });
   Future<bool> retryLegacy(String id) => _run(() async {
@@ -67,12 +67,13 @@ class DebtorsController extends ChangeNotifier {
     message = null;
     _emit();
     var ok = false;
+    CreditBlock? blocked;
     try {
       await action();
       ok = true;
     } catch (e) {
       if (e is DebtorsValidationException && e.creditBlock != null) {
-        creditAlert.value = e.creditBlock;
+        blocked = e.creditBlock;
       }
       error = e.toString();
     }
@@ -97,6 +98,7 @@ class DebtorsController extends ChangeNotifier {
     }
     busy = false;
     _emit();
+    if (!ok && !_disposed && blocked != null) creditAlert.value = blocked;
     return ok;
   }
 
