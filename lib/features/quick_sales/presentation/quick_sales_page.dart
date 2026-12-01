@@ -1,4 +1,5 @@
 import '../../../core/presentation/grouped_number_formatter.dart';
+import '../../debtors/presentation/credit_alert_listener.dart';
 import '../../../core/domain/money.dart';
 import 'package:flutter/material.dart';
 import '../../debtors/domain/debtors_store.dart';
@@ -27,168 +28,173 @@ class QuickSalesPage extends StatelessWidget {
   final BusinessProfile profile;
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    listenable: controller,
-    builder: (context, _) {
-      final data = controller.snapshot;
-      return FocusTraversalGroup(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            LayoutBuilder(
-              builder: (context, constraints) {
-                final controls = Wrap(
-                  spacing: 20,
-                  runSpacing: 12,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    Text(
-                      'Ventas',
-                      style: Theme.of(context).textTheme.headlineMedium,
-                    ),
-                    FilledButton.icon(
-                      key: const Key('quick-new-account'),
-                      onPressed: data == null ? null : controller.addAccount,
-                      icon: const Icon(Icons.add),
-                      label: const Text('Nueva cuenta'),
-                    ),
-                    IconButton(
-                      key: const Key('quick-refresh'),
-                      onPressed: controller.loading ? null : controller.load,
-                      tooltip: 'Actualizar productos y cuentas',
-                      icon: controller.loading
-                          ? const SizedBox(
-                              width: 20,
-                              height: 20,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : const Icon(Icons.refresh),
-                    ),
-                  ],
-                );
-                if (data == null) return controls;
-                final total = controller.openAccountsTotal;
-                final summary = SizedBox(
-                  width: 280,
-                  child: FinancialTotal(
-                    stacked: true,
-                    label: 'Total cuentas abiertas',
-                    value: total.isNegative || total > Money.maxMinorUnits
-                        ? 'Revisa cantidades'
-                        : inventoryMoney(total.toInt(), profile),
-                    valueKey: const Key('quick-open-accounts-total'),
-                  ),
-                );
-                if (constraints.maxWidth >= 760) {
-                  return Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+  Widget build(BuildContext context) => CreditAlertListener(
+    alert: controller.creditAlert,
+    child: ListenableBuilder(
+      listenable: controller,
+      builder: (context, _) {
+        final data = controller.snapshot;
+        return FocusTraversalGroup(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final controls = Wrap(
+                    spacing: 20,
+                    runSpacing: 12,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
-                      Expanded(child: controls),
-                      const SizedBox(width: 20),
-                      summary,
+                      Text(
+                        'Ventas',
+                        style: Theme.of(context).textTheme.headlineMedium,
+                      ),
+                      FilledButton.icon(
+                        key: const Key('quick-new-account'),
+                        onPressed: data == null ? null : controller.addAccount,
+                        icon: const Icon(Icons.add),
+                        label: const Text('Nueva cuenta'),
+                      ),
+                      IconButton(
+                        key: const Key('quick-refresh'),
+                        onPressed: controller.loading ? null : controller.load,
+                        tooltip: 'Actualizar productos y cuentas',
+                        icon: controller.loading
+                            ? const SizedBox(
+                                width: 20,
+                                height: 20,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : const Icon(Icons.refresh),
+                      ),
                     ],
                   );
-                }
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    controls,
-                    const SizedBox(height: 12),
-                    Align(alignment: Alignment.centerRight, child: summary),
-                  ],
-                );
-              },
-            ),
-            const SizedBox(height: 8),
-            const Text(
-              'Abre cuentas, agrega productos y elige cómo pagar cada cuenta.',
-            ),
-            const SizedBox(height: 18),
-            if (controller.loadError != null)
-              InventoryNotice(
-                text: controller.loadError!,
-                onRetry: controller.loading ? null : controller.load,
-              ),
-            if (controller.notice != null)
-              InventoryNotice(
-                key: const Key('quick-notice'),
-                text: controller.notice!,
-                kind: InventoryNoticeKind.information,
-              ),
-            if (data == null)
-              if (controller.loading)
-                const Center(child: CircularProgressIndicator())
-              else
-                const Text('No se pudieron cargar las ventas.')
-            else ...[
-              if (data.availableProducts.isEmpty)
-                const InventoryNotice(
-                  text:
-                      'No hay productos disponibles. Ingresa o repón mercancía desde Compras.',
-                ),
-              if (controller.accounts.isEmpty)
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(24),
-                  decoration: BoxDecoration(
-                    color: InventoryNotice.informationBackground,
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: const Text(
-                    'Todo listo. Pulsa Nueva cuenta para atender una venta.',
-                    style: TextStyle(
-                      color: InventoryNotice.informationForeground,
+                  if (data == null) return controls;
+                  final total = controller.openAccountsTotal;
+                  final summary = SizedBox(
+                    width: 280,
+                    child: FinancialTotal(
+                      stacked: true,
+                      label: 'Total cuentas abiertas',
+                      value: total.isNegative || total > Money.maxMinorUnits
+                          ? 'Revisa cantidades'
+                          : inventoryMoney(total.toInt(), profile),
+                      valueKey: const Key('quick-open-accounts-total'),
                     ),
-                  ),
+                  );
+                  if (constraints.maxWidth >= 760) {
+                    return Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(child: controls),
+                        const SizedBox(width: 20),
+                        summary,
+                      ],
+                    );
+                  }
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      controls,
+                      const SizedBox(height: 12),
+                      Align(alignment: Alignment.centerRight, child: summary),
+                    ],
+                  );
+                },
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                'Abre cuentas, agrega productos y elige cómo pagar cada cuenta.',
+              ),
+              const SizedBox(height: 18),
+              if (controller.loadError != null)
+                InventoryNotice(
+                  text: controller.loadError!,
+                  onRetry: controller.loading ? null : controller.load,
                 ),
-              for (final account in controller.accounts)
-                Padding(
-                  key: ValueKey('quick-account-position-${account.id}'),
-                  padding: const EdgeInsets.only(bottom: 16),
-                  child: _QuickAccountCard(
-                    key: ValueKey(
-                      'quick-card-${account.id}-${controller.editorEpochFor(account.id)}',
+              if (controller.notice != null)
+                InventoryNotice(
+                  key: const Key('quick-notice'),
+                  text: controller.notice!,
+                  kind: InventoryNoticeKind.information,
+                ),
+              if (data == null)
+                if (controller.loading)
+                  const Center(child: CircularProgressIndicator())
+                else
+                  const Text('No se pudieron cargar las ventas.')
+              else ...[
+                if (data.availableProducts.isEmpty)
+                  const InventoryNotice(
+                    text:
+                        'No hay productos disponibles. Ingresa o repón mercancía desde Compras.',
+                  ),
+                if (controller.accounts.isEmpty)
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(24),
+                    decoration: BoxDecoration(
+                      color: InventoryNotice.informationBackground,
+                      borderRadius: BorderRadius.circular(12),
                     ),
-                    account: account,
-                    membershipStore: membershipStore,
-                    controller: controller,
-                    profile: profile,
-                    data: data,
-                  ),
-                ),
-              if (data.sales.isNotEmpty) ...[
-                const SizedBox(height: 10),
-                ExpansionTile(
-                  key: const Key('quick-history'),
-                  tilePadding: EdgeInsets.zero,
-                  title: Text('Últimas ventas (${data.sales.length})'),
-                  children: [
-                    for (final sale in data.sales.take(10))
-                      ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: Text(sale.label),
-                        subtitle: Text(
-                          [
-                            if (sale.result.creditMinor > 0)
-                              'Cliente: ${sale.result.customerName} · Deudas: ${inventoryMoney(sale.result.creditMinor, profile)}',
-                            ...sale.lines.map(
-                              (line) =>
-                                  '${line.quantity} × ${line.productName} · ${line.paymentBreakdown.isEmpty ? line.displayPaymentLabel : line.paymentBreakdown.entries.map((p) => "${p.key == 'Nequi' ? 'Transferencia' : p.key} ${inventoryMoney(p.value, profile)}").join(' · ')}',
-                            ),
-                          ].join('\n'),
-                        ),
-                        trailing: Text(
-                          inventoryMoney(sale.result.totalMinor, profile),
-                        ),
+                    child: const Text(
+                      'Todo listo. Pulsa Nueva cuenta para atender una venta.',
+                      style: TextStyle(
+                        color: InventoryNotice.informationForeground,
                       ),
-                  ],
-                ),
+                    ),
+                  ),
+                for (final account in controller.accounts)
+                  Padding(
+                    key: ValueKey('quick-account-position-${account.id}'),
+                    padding: const EdgeInsets.only(bottom: 16),
+                    child: _QuickAccountCard(
+                      key: ValueKey(
+                        'quick-card-${account.id}-${controller.editorEpochFor(account.id)}',
+                      ),
+                      account: account,
+                      membershipStore: membershipStore,
+                      controller: controller,
+                      profile: profile,
+                      data: data,
+                    ),
+                  ),
+                if (data.sales.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  ExpansionTile(
+                    key: const Key('quick-history'),
+                    tilePadding: EdgeInsets.zero,
+                    title: Text('Últimas ventas (${data.sales.length})'),
+                    children: [
+                      for (final sale in data.sales.take(10))
+                        ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: Text(sale.label),
+                          subtitle: Text(
+                            [
+                              if (sale.result.creditMinor > 0)
+                                'Cliente: ${sale.result.customerName} · Deudas: ${inventoryMoney(sale.result.creditMinor, profile)}',
+                              ...sale.lines.map(
+                                (line) =>
+                                    '${line.quantity} × ${line.productName} · ${line.paymentBreakdown.isEmpty ? line.displayPaymentLabel : line.paymentBreakdown.entries.map((p) => "${p.key == 'Nequi' ? 'Transferencia' : p.key} ${inventoryMoney(p.value, profile)}").join(' · ')}',
+                              ),
+                            ].join('\n'),
+                          ),
+                          trailing: Text(
+                            inventoryMoney(sale.result.totalMinor, profile),
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
               ],
             ],
-          ],
-        ),
-      );
-    },
+          ),
+        );
+      },
+    ),
   );
 }
 

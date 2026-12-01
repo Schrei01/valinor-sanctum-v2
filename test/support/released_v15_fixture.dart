@@ -643,6 +643,7 @@ Future<void> restoreReleasedV28ForFixture(DatabaseExecutor db) async {
 
 /// Synthetic v29 reconstruction; operational databases never downgrade.
 Future<void> restoreReleasedV29ForFixture(DatabaseExecutor db) async {
+  await restoreReleasedV30ForFixture(db);
   for (final sql in DatabaseSchema.migration30Statements) {
     final name = RegExp(r'^CREATE TRIGGER (\w+)').firstMatch(sql)?.group(1);
     if (name != null) await db.execute('DROP TRIGGER $name');
@@ -661,4 +662,16 @@ Future<void> restoreReleasedV29ForFixture(DatabaseExecutor db) async {
   );
   await db.delete('schema_migrations', where: 'version>=30');
   await db.execute('PRAGMA user_version=29');
+}
+
+/// Synthetic v30 reconstruction; never used by the application.
+Future<void> restoreReleasedV30ForFixture(DatabaseExecutor db) async {
+  for (final sql in DatabaseSchema.migration31Statements) {
+    final name = RegExp(r'^CREATE TRIGGER (\w+)').firstMatch(sql)?.group(1);
+    if (name != null) await db.execute('DROP TRIGGER $name');
+  }
+  await db.execute('DROP TABLE credit_policy_baselines');
+  await db.execute('DROP TABLE credit_policy_start');
+  await db.delete('schema_migrations', where: 'version>=31');
+  await db.execute('PRAGMA user_version=30');
 }

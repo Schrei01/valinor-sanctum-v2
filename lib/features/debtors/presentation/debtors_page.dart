@@ -1,4 +1,5 @@
 import '../../../core/presentation/grouped_number_formatter.dart';
+import 'credit_alert_listener.dart';
 import '../../../core/presentation/financial_total.dart';
 import 'package:flutter/material.dart';
 import '../../../core/domain/money.dart';
@@ -86,198 +87,81 @@ class _DebtorsPageState extends State<DebtorsPage> {
   }
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    listenable: widget.controller,
-    builder: (context, _) {
-      final c = widget.controller,
-          data = c.snapshot,
-          selected = data?.debtors
-              .where((p) => p.id == _selectedId)
-              .firstOrNull;
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          InventoryPageHeading(
-            title: 'Deudores',
-            subtitle:
-                'Registra personas, consulta sus deudas y recibe abonos en Efectivo o Transferencia.',
-            busy: c.busy,
-            onRefresh: c.load,
-          ),
-          if (c.error != null)
-            InventoryNotice(text: c.error!, onRetry: c.busy ? null : c.load),
-          if (c.message != null)
-            InventoryNotice(
-              text: c.message!,
-              kind: InventoryNoticeKind.information,
+  Widget build(BuildContext context) => CreditAlertListener(
+    alert: widget.controller.creditAlert,
+    child: ListenableBuilder(
+      listenable: widget.controller,
+      builder: (context, _) {
+        final c = widget.controller,
+            data = c.snapshot,
+            selected = data?.debtors
+                .where((p) => p.id == _selectedId)
+                .firstOrNull;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            InventoryPageHeading(
+              title: 'Deudores',
+              subtitle:
+                  'Registra personas, consulta sus deudas y recibe abonos en Efectivo o Transferencia.',
+              busy: c.busy,
+              onRefresh: c.load,
             ),
-          if (c.uncertain != null)
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'No se pudo verificar el guardado. Reintenta la misma solicitud antes de registrar otro movimiento.',
-                    ),
-                    FilledButton(
-                      onPressed: c.busy
-                          ? null
-                          : () async =>
-                                _submitted(await c.submit(c.uncertain!)),
-                      child: const Text('Verificar y reintentar'),
-                    ),
-                  ],
-                ),
+            if (c.error != null)
+              InventoryNotice(text: c.error!, onRetry: c.busy ? null : c.load),
+            if (c.message != null)
+              InventoryNotice(
+                text: c.message!,
+                kind: InventoryNoticeKind.information,
               ),
-            ),
-          if (data == null)
-            if (c.busy)
-              const LinearProgressIndicator()
-            else
-              const Text(
-                'Abre Deudores o pulsa Actualizar para cargar la información.',
-              )
-          else ...[
-            FinancialTotal(
-              label: 'Total deudas',
-              value: _money(
-                data.debtors.fold(
-                      0,
-                      (sum, person) => sum + person.balanceMinor,
-                    ) +
-                    data.unassignedLegacyMinor +
-                    data.charges
-                        .where((charge) => charge.debtorId == null)
-                        .fold(0, (sum, charge) => sum + charge.remainingMinor),
-              ),
-              valueKey: const Key('debtors-total'),
-            ),
-            const SizedBox(height: 16),
-            for (final pending in data.pending)
+            if (c.uncertain != null)
               Card(
                 child: Padding(
                   padding: const EdgeInsets.all(16),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        '${_kindLabel(pending.command.kind)} pendiente · ${pending.nameSnapshot}',
-                        style: Theme.of(context).textTheme.titleMedium,
-                      ),
-                      if (pending.command.amountMinor > 0)
-                        Text(_money(pending.command.amountMinor)),
-                      if (pending.command.previousSource != null)
-                        Text(
-                          pending.command.previousSource ==
-                                  PreviousDebtSource.includedInLegacy
-                              ? 'Incluida en la cartera anterior'
-                              : 'Deuda adicional no registrada',
-                        ),
-                      if (pending.command.paymentOptionId != null)
-                        Text(
-                          pending.command.kind == 'loan'
-                              ? 'Inversión'
-                              : data.paymentOptions
-                                        .where(
-                                          (p) =>
-                                              p.id ==
-                                              pending.command.paymentOptionId,
-                                        )
-                                        .firstOrNull
-                                        ?.displayLabel ??
-                                    'Medio no disponible',
-                        ),
                       const Text(
-                        'Reintentar recupera la misma operación sin repetir movimientos. Descartar libera una solicitud no confirmada.',
+                        'No se pudo verificar el guardado. Reintenta la misma solicitud antes de registrar otro movimiento.',
                       ),
-                      Wrap(
-                        spacing: 12,
-                        children: [
-                          FilledButton(
-                            onPressed: c.busy
-                                ? null
-                                : () async => _submitted(
-                                    await c.retry(pending.command.commandId),
-                                  ),
-                            child: const Text('Reintentar operación'),
-                          ),
-                          TextButton(
-                            onPressed: c.busy
-                                ? null
-                                : () => c.discard(pending.command.commandId),
-                            child: const Text('Descartar solicitud'),
-                          ),
-                        ],
+                      FilledButton(
+                        onPressed: c.busy
+                            ? null
+                            : () async =>
+                                  _submitted(await c.submit(c.uncertain!)),
+                        child: const Text('Verificar y reintentar'),
                       ),
                     ],
                   ),
                 ),
               ),
-            Wrap(
-              spacing: 16,
-              runSpacing: 12,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                FilledButton.icon(
-                  key: const Key('debtor-add'),
-                  onPressed: _locked ? null : () => _createOrOpening(data),
-                  icon: const Icon(Icons.person_add_alt_1),
-                  label: const Text('Registrar persona'),
+            if (data == null)
+              if (c.busy)
+                const LinearProgressIndicator()
+              else
+                const Text(
+                  'Abre Deudores o pulsa Actualizar para cargar la información.',
+                )
+            else ...[
+              FinancialTotal(
+                label: 'Total deudas',
+                value: _money(
+                  data.debtors.fold(
+                        0,
+                        (sum, person) => sum + person.balanceMinor,
+                      ) +
+                      data.unassignedLegacyMinor +
+                      data.charges
+                          .where((charge) => charge.debtorId == null)
+                          .fold(
+                            0,
+                            (sum, charge) => sum + charge.remainingMinor,
+                          ),
                 ),
-                SizedBox(
-                  width: 300,
-                  child: TextField(
-                    key: const Key('debtor-search'),
-                    controller: _search,
-                    decoration: const InputDecoration(
-                      labelText: 'Buscar persona',
-                      prefixIcon: Icon(Icons.search),
-                    ),
-                    onChanged: (v) =>
-                        setState(() => _query = v.trim().toLowerCase()),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 20),
-            LayoutBuilder(
-              builder: (context, constraints) {
-                final people = _people(data);
-                final details = selected == null
-                    ? const Padding(
-                        padding: EdgeInsets.all(24),
-                        child: Text(
-                          'Selecciona una persona para consultar su cuenta o registrar un abono.',
-                        ),
-                      )
-                    : _details(data, selected);
-                if (constraints.maxWidth < 760) {
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [people, const SizedBox(height: 20), details],
-                  );
-                }
-                return Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    SizedBox(width: 280, child: people),
-                    const SizedBox(width: 20),
-                    Expanded(child: details),
-                  ],
-                );
-              },
-            ),
-            const SizedBox(height: 28),
-            _unassigned(data),
-            if (data.legacyPending.isNotEmpty) ...[
-              const SizedBox(height: 24),
-              Text(
-                'Cobros anteriores pendientes',
-                style: Theme.of(context).textTheme.titleLarge,
+                valueKey: const Key('debtors-total'),
               ),
-              for (final pending in data.legacyPending)
+              const SizedBox(height: 16),
+              for (final pending in data.pending)
                 Card(
                   child: Padding(
                     padding: const EdgeInsets.all(16),
@@ -285,32 +169,155 @@ class _DebtorsPageState extends State<DebtorsPage> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text(
-                          '${pending.customerName} · ${pending.label} · ${_money(pending.totalMinor)}',
+                          '${_kindLabel(pending.command.kind)} pendiente · ${pending.nameSnapshot}',
+                          style: Theme.of(context).textTheme.titleMedium,
                         ),
-                        const Text(
-                          'Solicitud conservada de la versión anterior. Recuperarla no crea una venta nueva.',
-                        ),
-                        TextButton(
-                          onPressed: _locked
-                              ? null
-                              : () => pending.status == 'rejected'
-                                    ? c.discardLegacy(pending.commandId)
-                                    : c.retryLegacy(pending.commandId),
-                          child: Text(
-                            pending.status == 'rejected'
-                                ? 'Liberar cobro rechazado'
-                                : 'Reintentar cobro anterior',
+                        if (pending.command.amountMinor > 0)
+                          Text(_money(pending.command.amountMinor)),
+                        if (pending.command.previousSource != null)
+                          Text(
+                            pending.command.previousSource ==
+                                    PreviousDebtSource.includedInLegacy
+                                ? 'Incluida en la cartera anterior'
+                                : 'Deuda adicional no registrada',
                           ),
+                        if (pending.command.paymentOptionId != null)
+                          Text(
+                            pending.command.kind == 'loan'
+                                ? 'Inversión'
+                                : data.paymentOptions
+                                          .where(
+                                            (p) =>
+                                                p.id ==
+                                                pending.command.paymentOptionId,
+                                          )
+                                          .firstOrNull
+                                          ?.displayLabel ??
+                                      'Medio no disponible',
+                          ),
+                        const Text(
+                          'Reintentar recupera la misma operación sin repetir movimientos. Descartar libera una solicitud no confirmada.',
+                        ),
+                        Wrap(
+                          spacing: 12,
+                          children: [
+                            FilledButton(
+                              onPressed: c.busy
+                                  ? null
+                                  : () async => _submitted(
+                                      await c.retry(pending.command.commandId),
+                                    ),
+                              child: const Text('Reintentar operación'),
+                            ),
+                            TextButton(
+                              onPressed: c.busy
+                                  ? null
+                                  : () => c.discard(pending.command.commandId),
+                              child: const Text('Descartar solicitud'),
+                            ),
+                          ],
                         ),
                       ],
                     ),
                   ),
                 ),
+              Wrap(
+                spacing: 16,
+                runSpacing: 12,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  FilledButton.icon(
+                    key: const Key('debtor-add'),
+                    onPressed: _locked ? null : () => _createOrOpening(data),
+                    icon: const Icon(Icons.person_add_alt_1),
+                    label: const Text('Registrar persona'),
+                  ),
+                  SizedBox(
+                    width: 300,
+                    child: TextField(
+                      key: const Key('debtor-search'),
+                      controller: _search,
+                      decoration: const InputDecoration(
+                        labelText: 'Buscar persona',
+                        prefixIcon: Icon(Icons.search),
+                      ),
+                      onChanged: (v) =>
+                          setState(() => _query = v.trim().toLowerCase()),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 20),
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final people = _people(data);
+                  final details = selected == null
+                      ? const Padding(
+                          padding: EdgeInsets.all(24),
+                          child: Text(
+                            'Selecciona una persona para consultar su cuenta o registrar un abono.',
+                          ),
+                        )
+                      : _details(data, selected);
+                  if (constraints.maxWidth < 760) {
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [people, const SizedBox(height: 20), details],
+                    );
+                  }
+                  return Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SizedBox(width: 280, child: people),
+                      const SizedBox(width: 20),
+                      Expanded(child: details),
+                    ],
+                  );
+                },
+              ),
+              const SizedBox(height: 28),
+              _unassigned(data),
+              if (data.legacyPending.isNotEmpty) ...[
+                const SizedBox(height: 24),
+                Text(
+                  'Cobros anteriores pendientes',
+                  style: Theme.of(context).textTheme.titleLarge,
+                ),
+                for (final pending in data.legacyPending)
+                  Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '${pending.customerName} · ${pending.label} · ${_money(pending.totalMinor)}',
+                          ),
+                          const Text(
+                            'Solicitud conservada de la versión anterior. Recuperarla no crea una venta nueva.',
+                          ),
+                          TextButton(
+                            onPressed: _locked
+                                ? null
+                                : () => pending.status == 'rejected'
+                                      ? c.discardLegacy(pending.commandId)
+                                      : c.retryLegacy(pending.commandId),
+                            child: Text(
+                              pending.status == 'rejected'
+                                  ? 'Liberar cobro rechazado'
+                                  : 'Reintentar cobro anterior',
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+              ],
             ],
           ],
-        ],
-      );
-    },
+        );
+      },
+    ),
   );
   Widget _people(DebtorsSnapshot data) {
     final people = data.debtors

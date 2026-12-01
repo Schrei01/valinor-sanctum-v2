@@ -1,4 +1,5 @@
 import 'dart:convert';
+import '../../debtors/data/sqlite_credit_policy.dart';
 import '../domain/account_voucher.dart';
 import '../../memberships/data/sqlite_membership_voucher_store.dart';
 import '../../memberships/data/sqlite_membership_store.dart';
@@ -46,7 +47,27 @@ class SqliteQuickSalesStore implements QuickSalesStore {
     }
   }
 
-  SqliteQuickSalesStore(this._database, {this.synthetic = false});
+  SqliteQuickSalesStore(
+    this._database, {
+    this.synthetic = false,
+    this.creditClock,
+  });
+  final DateTime Function()? creditClock;
+
+  Future<void> _checkPersonCredit(DatabaseExecutor txn, String id) async {
+    final blocked = await SqliteCreditPolicy.block(
+      txn,
+      id,
+      nowUtc: creditClock?.call(),
+    );
+    if (blocked != null) {
+      throw QuickSalesValidationException(
+        blocked.message,
+        creditBlock: blocked,
+      );
+    }
+  }
+
   final AppDatabase _database;
   final bool synthetic;
   SqliteSalesStore get _sales =>
@@ -774,6 +795,9 @@ GROUP BY debtor.id ORDER BY debtor.name COLLATE NOCASE,debtor.id''',
         );
       }
       if (hasCredit) {
+        if (creditTotal > BigInt.zero) {
+          await _checkPersonCredit(txn, account.debtorId!);
+        }
         await _checkCreditCapacity(txn, creditTotal);
       }
       final now = DateTime.now().toUtc();
@@ -911,6 +935,12 @@ GROUP BY debtor.id ORDER BY debtor.name COLLATE NOCASE,debtor.id''',
       }
     }
     if (creditCheckout) {
+      final newCredit =
+          (payload['creditMinor'] as int) -
+          (payload['voucherMinor'] as int? ?? 0);
+      if (registeredCheckout && newCredit > 0) {
+        await _checkPersonCredit(txn, payload['debtorId'] as String);
+      }
       await _checkCreditCapacity(
         txn,
         BigInt.from(payload['creditMinor'] as int),
@@ -1303,6 +1333,10 @@ GROUP BY debtor.id ORDER BY debtor.name COLLATE NOCASE,debtor.id''',
         throw const QuickSalesValidationException(
           'Asigna la cuenta a una persona registrada en Deudores.',
         );
+      }
+      final newCredit = credit - accountVoucher(account);
+      if (newCredit > BigInt.zero) {
+        await _checkPersonCredit(txn, account.debtorId!);
       }
       await _checkCreditCapacity(txn, credit);
     }

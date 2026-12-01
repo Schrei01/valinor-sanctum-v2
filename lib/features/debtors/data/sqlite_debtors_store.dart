@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'sqlite_credit_policy.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import '../../../core/domain/money.dart';
 import '../../../core/infrastructure/database/app_database.dart';
@@ -11,7 +12,8 @@ import '../../workspace/domain/business_profile.dart';
 import '../domain/debtors_store.dart';
 
 class SqliteDebtorsStore implements DebtorsStore {
-  SqliteDebtorsStore(this.database, {this.synthetic = false});
+  SqliteDebtorsStore(this.database, {this.synthetic = false, this.creditClock});
+  final DateTime Function()? creditClock;
   final AppDatabase database;
   final bool synthetic;
   static const _operator = 'system:local-operator',
@@ -582,6 +584,16 @@ JOIN journal_entries entry ON entry.document_id=document.id AND entry.status='po
       (s, r) => s + BigInt.from(r['remaining_minor'] as int),
     );
     _minor(balance);
+    if (['loan', 'opening', 'assign'].contains(command.kind)) {
+      final blocked = await SqliteCreditPolicy.block(
+        txn,
+        command.debtorId!,
+        nowUtc: creditClock?.call(),
+      );
+      if (blocked != null) {
+        throw DebtorsValidationException(blocked.message, creditBlock: blocked);
+      }
+    }
     if (command.kind == 'loan') {
       if (person['is_active'] != 1) {
         throw const DebtorsValidationException(
