@@ -59,8 +59,9 @@ void main() {
                             ),
                           );
                           if (dialogContext.mounted &&
-                              controller.snapshot!.pending.isNotEmpty)
+                              controller.snapshot!.pending.isNotEmpty) {
                             Navigator.pop(dialogContext);
+                          }
                         },
                       ),
                     ),
@@ -168,8 +169,9 @@ class _BlockedDebtors extends FakeDebtorsStore {
 
   @override
   Future<DebtorsSnapshot> load() async {
-    if (requests.isNotEmpty)
+    if (requests.isNotEmpty) {
       await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
     return super.load();
   }
 }
