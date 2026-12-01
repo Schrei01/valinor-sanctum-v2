@@ -217,6 +217,22 @@ void main() {
         await tester.ensureVisible(save);
         await tester.tap(save);
         await tester.pumpAndSettle();
+        expect(store.saved, isNull);
+        expect(find.text('Confirmar cambios'), findsOneWidget);
+        await tester.tap(find.byKey(const Key('purchase-confirm-cancel')));
+        await tester.pumpAndSettle();
+        expect(store.saved, isNull);
+        expect(
+          tester
+              .widget<TextFormField>(find.byKey(const Key('intake-paid')))
+              .controller!
+              .text,
+          '6.000',
+        );
+        await tester.tap(save);
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('purchase-confirm-accept')));
+        await tester.pumpAndSettle();
         expect(actual.operationError, isNull);
         expect(store.saved!.updated.totalPaidMinor, 6000);
         expect(store.saved!.updated.paymentOptionId, 'nequi');

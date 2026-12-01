@@ -36,6 +36,7 @@ class _PurchasesPageState extends State<PurchasesPage> {
   final _lines = <_PurchaseFormLine>[_PurchaseFormLine()];
   String? _categoryId, _paymentId, _hydrated, _formError;
   bool _paidManual = false;
+  bool _confirmationOpen = false;
   PurchaseEditState? _editing;
   int _confirmed = 0, _version = 0, _historyPage = 0;
   @override
@@ -164,7 +165,9 @@ class _PurchasesPageState extends State<PurchasesPage> {
 
   @override
   Widget build(BuildContext context) {
-    final c = widget.controller, data = c.snapshot, locked = c.formLocked;
+    final c = widget.controller,
+        data = c.snapshot,
+        locked = c.formLocked || _confirmationOpen;
     return FocusTraversalGroup(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -537,10 +540,10 @@ class _PurchasesPageState extends State<PurchasesPage> {
       ],
     ),
   );
-  Future<void> _receive() async {
+  PurchaseBatchCommand? _readPurchase() {
     var valid = _header.currentState!.validate();
     final payment = _payment(widget.controller.snapshot!);
-    if (_categoryId == null || payment == null) return;
+    if (_categoryId == null || payment == null) return null;
     final at = _editing?.command.occurredAtUtc ?? DateTime.now().toUtc(),
         items = <StockIntakeCommand>[];
     for (final line in _lines) {
@@ -555,7 +558,7 @@ class _PurchasesPageState extends State<PurchasesPage> {
         items.add(item);
       }
     }
-    if (!valid) return;
+    if (!valid) return null;
     setState(() => _formError = null);
     final command = PurchaseBatchCommand(
       commandId: _editing?.purchaseId ?? InventoryIds.next(),
@@ -565,14 +568,101 @@ class _PurchasesPageState extends State<PurchasesPage> {
       occurredAtUtc: at,
       items: items,
     );
-    if (_editing == null) {
-      await widget.controller.receiveBatch(command);
+    try {
+      command.validate();
+      command.settlementCosts;
+    } on StockIntakeValidationException catch (error) {
+      setState(() => _formError = error.message);
+      return null;
+    }
+    return command;
+  }
+
+  Future<void> _receive() async {
+    final controller = widget.controller;
+    if (_confirmationOpen ||
+        controller.formLocked ||
+        controller.loadError != null ||
+        controller.snapshot == null) {
+      return;
+    }
+    final preview = _readPurchase();
+    if (preview == null) return;
+    final editing = _editing, version = _version;
+    final payment = _payment(controller.snapshot!)!;
+    setState(() => _confirmationOpen = true);
+    bool? accepted;
+    try {
+      accepted = await showDialog<bool>(
+        context: context,
+        barrierDismissible: false,
+        builder: (dialogContext) => AlertDialog(
+          key: const Key('purchase-confirmation'),
+          scrollable: true,
+          title: Text(
+            editing == null ? 'Confirmar compra' : 'Confirmar cambios',
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                editing == null
+                    ? '¿Deseas registrar esta compra?'
+                    : '¿Deseas guardar los cambios de esta compra?',
+              ),
+              const SizedBox(height: 16),
+              Text(
+                'Total pagado: ${inventoryMoney(preview.totalPaidMinor, widget.profile)}',
+                style: Theme.of(dialogContext).textTheme.titleMedium,
+              ),
+              Text('Pagar desde: ${payment.label}'),
+              const SizedBox(height: 12),
+              for (final item in preview.items)
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Text('${item.quantity} × ${item.productName}'),
+                ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              key: const Key('purchase-confirm-cancel'),
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              key: const Key('purchase-confirm-accept'),
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('Aceptar'),
+            ),
+          ],
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _confirmationOpen = false);
+    }
+    if (accepted != true ||
+        !mounted ||
+        controller != widget.controller ||
+        _version != version ||
+        _editing != editing ||
+        controller.formLocked ||
+        controller.loadError != null) {
+      return;
+    }
+    // Collect again after accepting so a new receipt uses its registration
+    // time. Cancelling never prepares a command or changes any form value.
+    final command = _readPurchase();
+    if (command == null) return;
+    if (editing == null) {
+      await controller.receiveBatch(command);
     } else {
-      await widget.controller.correctPurchase(
+      await controller.correctPurchase(
         PurchaseCorrectionCommand(
           commandId: InventoryIds.next(),
-          purchaseId: _editing!.purchaseId,
-          expectedRevision: _editing!.revision,
+          purchaseId: editing.purchaseId,
+          expectedRevision: editing.revision,
           updated: command,
           occurredAtUtc: DateTime.now().toUtc(),
         ),
