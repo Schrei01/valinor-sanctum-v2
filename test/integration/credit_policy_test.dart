@@ -383,7 +383,12 @@ void main() {
         migrated = await AppDatabase.open(path: path);
         for (final table in before.entries) {
           expect(
-            await migrated.database.query(table.key),
+            await migrated.database.query(
+              table.key,
+              columns: table.value.isEmpty
+                  ? null
+                  : table.value.first.keys.toList(),
+            ),
             table.value,
             reason: table.key,
           );

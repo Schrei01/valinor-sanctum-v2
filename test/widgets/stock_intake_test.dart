@@ -108,6 +108,12 @@ void main() {
     await tester.ensureVisible(finder);
     await tester.tap(finder);
     await tester.pumpAndSettle();
+    final confirmation = find.byKey(const Key('purchase-confirm-accept'));
+    if (confirmation.evaluate().isNotEmpty) {
+      await tester.ensureVisible(confirmation);
+      await tester.tap(confirmation);
+      await tester.pumpAndSettle();
+    }
   }
 
   Future<void> enter(WidgetTester tester, String key, String text) async {
@@ -160,6 +166,78 @@ void main() {
       image.dispose();
     });
   }
+
+  for (final width in [1120.0, 400.0]) {
+    testWidgets(
+      'purchase waits for acceptance and cancel preserves the complete form at $width',
+      (tester) async {
+        await open(tester, size: Size(width, 1100));
+        await fill(tester);
+        await tap(tester, keyed('intake-payment-'));
+        await tap(tester, find.text('Nequi').last);
+        await enter(tester, 'intake-paid', '1.200,00');
+        final fields = {
+          for (final key in [
+            'intake-name',
+            'intake-sku',
+            'intake-supplier',
+            'intake-cost',
+            'intake-pvp',
+            'intake-quantity',
+            'intake-paid',
+          ])
+            key: value(tester, key),
+        };
+        final balances = store.paymentOptions
+            .map((p) => p.balanceMinor)
+            .toList();
+        final submit = find.byKey(const Key('intake-submit'));
+        await tester.ensureVisible(submit);
+        await tester.tap(submit);
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('purchase-confirmation')), findsOneWidget);
+        expect(find.text('Total pagado: COP 1.200,00'), findsOneWidget);
+        expect(find.text('Pagar desde: Nequi'), findsOneWidget);
+        expect(find.text('3 × Agua sintética'), findsOneWidget);
+        expect(store.batchCommands, isEmpty);
+        expect(store.preparedCommands, isEmpty);
+        expect(store.stock, isEmpty);
+        await tester.tap(find.byKey(const Key('purchase-confirm-cancel')));
+        await tester.pumpAndSettle();
+        for (final field in fields.entries) {
+          expect(value(tester, field.key), field.value, reason: field.key);
+        }
+        expect(store.paymentOptions.map((p) => p.balanceMinor), balances);
+        expect(store.batchCommands, isEmpty);
+        expect(find.byKey(const Key('purchase-confirmation')), findsNothing);
+        await tester.ensureVisible(submit);
+        await tester.tap(submit);
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('purchase-confirm-accept')));
+        await tester.pumpAndSettle();
+        expect(store.batchCommands, hasLength(1));
+        expect(store.batchCommands.single.totalPaidMinor, 120000);
+        expect(store.batchCommands.single.paymentOptionId, 'nequi');
+        expect(store.batchCommands.single.items.single.quantity, 3);
+        expect(store.stock.single.quantity, 3);
+        expect(value(tester, 'intake-name'), isEmpty);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+  testWidgets(
+    'invalid purchase stays in the form without asking for confirmation',
+    (tester) async {
+      await open(tester);
+      final submit = find.byKey(const Key('intake-submit'));
+      await tester.ensureVisible(submit);
+      await tester.tap(submit);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('purchase-confirmation')), findsNothing);
+      expect(store.batchCommands, isEmpty);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets(
     'investment purchase does not require available cash and displays owner balance',

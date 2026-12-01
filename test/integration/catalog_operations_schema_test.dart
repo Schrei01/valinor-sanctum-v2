@@ -20,7 +20,8 @@ Future<Map<String, String>> allRows(DatabaseExecutor db) async => {
         {
           for (final e in record.entries)
             if (!((row['name'] == 'inventory_movements' &&
-                    e.key == 'stock_addition_id') ||
+                    (e.key == 'stock_addition_id' ||
+                        e.key == 'purchase_correction_line_id')) ||
                 (row['name'] == 'quick_sales_accounts' &&
                     e.key == 'created_at_utc')))
               e.key: e.value,

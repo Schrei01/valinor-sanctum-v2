@@ -15,11 +15,12 @@ import 'membership_schema.dart';
 import 'membership_voucher_schema.dart';
 import 'membership_corrections_schema.dart';
 import 'credit_policy_schema.dart';
+import 'purchase_correction_schema.dart';
 part 'split_payment_schema.dart';
 
 /// Immutable bootstrap schema. Later changes require a new schema version.
 abstract final class DatabaseSchema {
-  static const int version = 31;
+  static const int version = 32;
   static String utcSortKey(String expression) => _utcSortKey(expression);
 
   // ASCII VS20: a file-format marker, independent of the original POS.
@@ -102,6 +103,7 @@ abstract final class DatabaseSchema {
     29 => 'monthly_store_vouchers_v29',
     30 => 'audited_membership_corrections_v30',
     31 => 'continuous_debtor_credit_policy_v31',
+    32 => 'audited_purchase_corrections_v32',
     _ => throw ArgumentError.value(version, 'version'),
   };
 
@@ -137,8 +139,47 @@ abstract final class DatabaseSchema {
     29 => checksum(migration29Statements.join('\n;\n')),
     30 => checksum(migration30Statements.join('\n;\n')),
     31 => checksum(migration31Statements.join('\n;\n')),
+    32 => checksum(migration32Statements.join('\n;\n')),
     _ => throw ArgumentError.value(version, 'version'),
   };
+
+  static List<List<String>> get through31 => [
+    statements,
+    migration2Statements,
+    migration3Statements,
+    migration4Statements,
+    migration5Statements,
+    migration6Statements,
+    migration7Statements,
+    migration8Statements,
+    migration9Statements,
+    migration10Statements,
+    migration11Statements,
+    migration12Statements,
+    migration13Statements,
+    migration14Statements,
+    migration15Statements,
+    migration16Statements,
+    migration17Statements,
+    migration18Statements,
+    migration19Statements,
+    migration20Statements,
+    migration21Statements,
+    migration22Statements,
+    migration23Statements,
+    migration24Statements,
+    migration25Statements,
+    migration26Statements,
+    migration27Statements,
+    migration28Statements,
+    migration29Statements,
+    migration30Statements,
+    migration31Statements,
+  ];
+
+  static final List<String> migration32Statements = List.unmodifiable(
+    PurchaseCorrectionSchema.build(through31),
+  );
 
   static final List<String> migration31Statements = List.unmodifiable(
     CreditPolicySchema.statements,

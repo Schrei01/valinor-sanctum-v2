@@ -220,10 +220,14 @@ class ReportsController extends ChangeNotifier {
       for (final row in data.movements) {
         if (row.kind == ReportMovementKind.opening) continue;
         if (metric == ReportMetric.outflows &&
-            (row.amountMinor >= 0 || row.kind == ReportMovementKind.transfer)) {
+            ((row.amountMinor >= 0 &&
+                    row.kind != ReportMovementKind.purchaseCorrection) ||
+                row.kind == ReportMovementKind.transfer)) {
           continue;
         }
-        final reason = row.kind == ReportMovementKind.purchasePayment
+        final reason =
+            (row.kind == ReportMovementKind.purchasePayment ||
+                row.kind == ReportMovementKind.purchaseCorrection)
             ? 'Compras'
             : row.kind == ReportMovementKind.eventPayment
             ? 'Costos de eventos'

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import '../../../core/domain/fifo_cost.dart';
 
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -18,8 +19,21 @@ import 'sqlite_cash_opening_recorder.dart';
 /// A durable parent composes catalog, FIFO receipt and full supplier payment.
 /// Preparing reserves identities and snapshots without changing business data.
 part 'sqlite_purchase_batch.dart';
+part 'sqlite_purchase_corrections.dart';
 
-class SqliteStockIntakeStore implements StockIntakeStore {
+class SqliteStockIntakeStore
+    implements StockIntakeStore, PurchaseCorrectionStore {
+  @override
+  Future<PurchaseEditState> loadPurchaseForEdit(String id) => _database.database
+      .transaction((txn) => _editState(txn, id, currentProducts: true));
+  @override
+  Future<PreparedPurchaseCorrection> preparePurchaseCorrection(
+    PurchaseCorrectionCommand command,
+  ) => _prepareCorrection(command);
+  @override
+  Future<void> confirmPurchaseCorrection(String id) => _confirmCorrection(id);
+  @override
+  Future<void> discardPurchaseCorrection(String id) => _discardCorrection(id);
   @override
   Future<PreparedPurchaseBatch> prepareBatch(PurchaseBatchCommand command) =>
       _batchPrepare(command);
@@ -148,10 +162,21 @@ WHERE l.account_id=? LIMIT 1
         'purchase_batch_requests',
         orderBy: 'occurred_at_utc DESC,command_id',
       );
+      final correctionRows = await txn.query(
+        'purchase_correction_requests',
+        where: "status IN ('prepared','rejected')",
+        orderBy: 'prepared_at_utc,command_id',
+      );
+      final effectiveRows = await txn.query(
+        'purchase_effective_roots',
+        where: "origin_kind='batch' OR revision>0",
+        orderBy: 'occurred_at_utc DESC,purchase_id',
+      );
       final entries = await txn.rawQuery('''
 SELECT e.*,r.occurred_at_utc FROM paid_purchase_entries e
 JOIN paid_purchase_requests r ON r.command_id=e.request_id AND r.status='confirmed'
 WHERE NOT EXISTS(SELECT 1 FROM purchase_batch_items b WHERE b.child_command_id=e.request_id)
+AND NOT EXISTS(SELECT 1 FROM purchase_effective_roots c WHERE c.purchase_id=e.request_id AND c.revision>0)
 ORDER BY r.occurred_at_utc DESC,e.request_id
 ''');
       return StockIntakeSnapshot(
@@ -164,19 +189,22 @@ ORDER BY r.occurred_at_utc DESC,e.request_id
         productDefaults: await _productDefaults(txn),
         paymentOptions: paymentOptions,
         pendingIntakes: pending.map(_prepared).toList(),
+        pendingCorrections: correctionRows.map(_preparedCorrection).toList(),
         pendingBatches: batchRows
             .where(
               (r) => r['status'] == 'prepared' || r['status'] == 'rejected',
             )
             .map(_preparedBatch)
             .toList(),
-        batches: batchRows
-            .where((r) => r['status'] == 'confirmed')
+        batches: effectiveRows
             .map(
               (r) => PurchaseBatchEntry(
-                command: _preparedBatch(r).command,
-                categoryName: r['category_name_snapshot'] as String,
-                paymentLabel: r['payment_label_snapshot'] as String,
+                command: _correctionBatch(
+                  jsonDecode(r['body_json'] as String) as Map<String, dynamic>,
+                ),
+                categoryName: r['category_name'] as String,
+                paymentLabel: r['payment_label'] as String,
+                revision: r['revision'] as int,
               ),
             )
             .toList(),
@@ -219,6 +247,10 @@ FROM (
   JOIN purchases purchase ON purchase.document_id = line.purchase_id
   JOIN business_documents document ON document.id = purchase.document_id AND document.status = 'posted'
   JOIN journal_entries entry ON entry.document_id = document.id AND entry.status = 'posted'
+  WHERE NOT EXISTS(SELECT 1 FROM paid_purchase_entries e WHERE e.purchase_document_id=purchase.document_id)
+  UNION ALL
+  SELECT product_id,supplier_id,CASE WHEN cost_minor % quantity=0 THEN cost_minor/quantity END,
+    occurred_at_utc,1,purchase_id,product_id FROM purchase_effective_items
   UNION ALL
   SELECT item.product_id, item.supplier_id, item.unit_cost_minor,
     opening.occurred_at_utc, 0 source_priority, opening.document_id, item.id
@@ -1055,6 +1087,7 @@ LEFT JOIN counterparties supplier ON supplier.id = history.supplier_id
       'sale_confirmations',
       'collection_requests',
       'supplier_payment_requests',
+      'purchase_correction_requests',
     ]) {
       if ((await txn.query(
         table,

@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:valinor_sanctum_2/core/infrastructure/database/schema.dart';
+import 'package:valinor_sanctum_2/core/infrastructure/database/purchase_correction_schema.dart';
 
 /// Test-only reconstruction; never an application downgrade path.
 Future<void> restoreReleasedV15ForFixture(DatabaseExecutor db) async {
@@ -666,6 +667,7 @@ Future<void> restoreReleasedV29ForFixture(DatabaseExecutor db) async {
 
 /// Synthetic v30 reconstruction; never used by the application.
 Future<void> restoreReleasedV30ForFixture(DatabaseExecutor db) async {
+  await restoreReleasedV31ForFixture(db);
   for (final sql in DatabaseSchema.migration31Statements) {
     final name = RegExp(r'^CREATE TRIGGER (\w+)').firstMatch(sql)?.group(1);
     if (name != null) await db.execute('DROP TRIGGER $name');
@@ -674,4 +676,78 @@ Future<void> restoreReleasedV30ForFixture(DatabaseExecutor db) async {
   await db.execute('DROP TABLE credit_policy_start');
   await db.delete('schema_migrations', where: 'version>=31');
   await db.execute('PRAGMA user_version=30');
+}
+
+/// Synthetic v31 reconstruction before recording a correction. No operational
+/// downgrade exists; preserve and re-create the exact previously released DDL.
+Future<void> restoreReleasedV31ForFixture(DatabaseExecutor db) async {
+  if (db is Database) {
+    await db.transaction((txn) => _restoreV31(txn));
+  } else {
+    await _restoreV31(db);
+  }
+}
+
+Future<void> _restoreV31(DatabaseExecutor db) async {
+  final old = PurchaseCorrectionSchema.definitions(DatabaseSchema.through31);
+  final current = PurchaseCorrectionSchema.definitions([
+    DatabaseSchema.migration32Statements,
+  ]);
+  for (final entry in current.entries) {
+    if (entry.value.trimLeft().startsWith('CREATE TRIGGER ')) {
+      await db.execute('DROP TRIGGER ${entry.key}');
+    }
+  }
+  for (final entry in current.entries) {
+    if (entry.value.trimLeft().startsWith('CREATE VIEW ')) {
+      await db.execute('DROP VIEW ${entry.key}');
+    }
+  }
+  await db.execute('PRAGMA defer_foreign_keys=ON');
+  await db.execute(
+    old['inventory_movements']!.replaceFirst(
+      'CREATE TABLE inventory_movements (',
+      'CREATE TABLE movements_fixture (',
+    ),
+  );
+  final columns = (await db.rawQuery(
+    'PRAGMA table_info(movements_fixture)',
+  )).map((c) => c['name']).join(',');
+  await db.execute(
+    'INSERT INTO movements_fixture SELECT $columns FROM inventory_movements',
+  );
+  await db.execute('DROP TABLE inventory_movements');
+  await db.execute(old['inventory_movements']!);
+  await db.execute(
+    'INSERT INTO inventory_movements SELECT * FROM movements_fixture',
+  );
+  await db.execute('DROP TABLE movements_fixture');
+  for (final name in [
+    'purchase_correction_prices',
+    'purchase_correction_allocations',
+    'purchase_correction_lines',
+    'purchase_correction_components',
+    'purchase_corrections',
+    'purchase_correction_requests',
+  ]) {
+    expect(await db.query(name), isEmpty);
+    await db.execute('DROP TABLE $name');
+  }
+  for (final entry in old.entries) {
+    if (current.containsKey(entry.key) &&
+        (entry.value.trimLeft().startsWith('CREATE VIEW ') ||
+            entry.value.trimLeft().startsWith('CREATE TRIGGER '))) {
+      await db.execute(entry.value);
+    }
+  }
+  // The movement rebuild also dropped its old indexes.
+  for (final sql in old.values.where(
+    (s) =>
+        s.trimLeft().startsWith('CREATE INDEX ') &&
+        RegExp(r'\bON inventory_movements\b').hasMatch(s),
+  )) {
+    await db.execute(sql);
+  }
+  await db.delete('schema_migrations', where: 'version>=32');
+  await db.execute('PRAGMA user_version=31');
 }

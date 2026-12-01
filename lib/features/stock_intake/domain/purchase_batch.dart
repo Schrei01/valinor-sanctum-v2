@@ -134,7 +134,9 @@ class PurchaseBatchEntry {
     required this.command,
     required this.categoryName,
     required this.paymentLabel,
+    this.revision = 0,
   });
   final PurchaseBatchCommand command;
   final String categoryName, paymentLabel;
+  final int revision;
 }

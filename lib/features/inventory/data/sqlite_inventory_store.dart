@@ -79,6 +79,9 @@ FROM purchase_lines line
 JOIN purchases purchase ON purchase.document_id = line.purchase_id
 JOIN business_documents document ON document.id = purchase.document_id AND document.status = 'posted'
 JOIN journal_entries entry ON entry.document_id = document.id AND entry.status = 'posted'
+WHERE NOT EXISTS(SELECT 1 FROM paid_purchase_entries e WHERE e.purchase_document_id=purchase.document_id)
+UNION
+SELECT product_id,supplier_id FROM purchase_effective_items WHERE supplier_id IS NOT NULL
 UNION
 SELECT item.product_id, item.supplier_id
 FROM inventory_opening_items item
@@ -748,6 +751,9 @@ JOIN business_documents d ON d.id=part.event_id AND d.status='posted'
 JOIN journal_entries j ON j.document_id=d.id AND j.status='posted'
 UNION ALL SELECT part.product_id,part.quantity,part.cost_minor FROM stock_adjustments part
 JOIN business_documents d ON d.id=part.document_id AND d.status='posted'
+JOIN journal_entries j ON j.document_id=d.id AND j.status='posted'
+UNION ALL SELECT part.product_id,part.outbound_quantity,part.outbound_cost_minor FROM purchase_correction_lines part
+JOIN business_documents d ON d.id=part.correction_id AND d.status='posted'
 JOIN journal_entries j ON j.document_id=d.id AND j.status='posted'
 ''');
     for (final row in outflows) {

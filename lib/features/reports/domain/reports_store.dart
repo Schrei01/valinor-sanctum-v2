@@ -76,6 +76,7 @@ enum ReportMovementKind {
   debtorPayment,
   investmentRefund,
   purchasePayment,
+  purchaseCorrection,
   expense,
   eventPayment,
   transfer,
@@ -773,6 +774,7 @@ class ReportOutflowTotals {
     required this.transferMinor,
     this.unpricedCashRecords = 0,
     this.unpricedTransferRecords = 0,
+    this.includesPurchaseCorrections = false,
   });
   factory ReportOutflowTotals.fromNative(
     Iterable<ReportMovement> movements,
@@ -780,26 +782,31 @@ class ReportOutflowTotals {
   ) {
     final roles = {for (final account in accounts) account.id: account.role};
     var cash = BigInt.zero, transfer = BigInt.zero;
+    var includesCorrections = false;
     for (final m in movements) {
-      if (m.amountMinor >= 0 ||
+      final correction = m.kind == ReportMovementKind.purchaseCorrection;
+      if ((m.amountMinor >= 0 && !correction) ||
           m.kind == ReportMovementKind.transfer ||
           m.kind == ReportMovementKind.investmentRefund ||
           m.kind == ReportMovementKind.opening) {
         continue;
       }
-      final amount = BigInt.from(m.amountMinor).abs();
+      includesCorrections |= correction;
+      final amount = -BigInt.from(m.amountMinor);
       if (roles[m.accountId] == ReportAccountRole.cash) cash += amount;
       if (roles[m.accountId] == ReportAccountRole.transfer) transfer += amount;
     }
     return ReportOutflowTotals(
       cashMinor: reportMinor(cash),
       transferMinor: reportMinor(transfer),
+      includesPurchaseCorrections: includesCorrections,
     );
   }
   final int cashMinor,
       transferMinor,
       unpricedCashRecords,
       unpricedTransferRecords;
+  final bool includesPurchaseCorrections;
   int get unpricedRecords => unpricedCashRecords + unpricedTransferRecords;
   int get knownTotalMinor => reportSum([cashMinor, transferMinor]);
   int? get cashTotalMinor => unpricedCashRecords == 0 ? cashMinor : null;
@@ -808,8 +815,8 @@ class ReportOutflowTotals {
   int? get totalMinor => unpricedRecords == 0 ? knownTotalMinor : null;
   void validate() {
     if ([
-      cashMinor,
-      transferMinor,
+      if (!includesPurchaseCorrections) cashMinor,
+      if (!includesPurchaseCorrections) transferMinor,
       unpricedCashRecords,
       unpricedTransferRecords,
     ].any((v) => v < 0)) {

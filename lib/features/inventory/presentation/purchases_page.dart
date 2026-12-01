@@ -36,6 +36,8 @@ class _PurchasesPageState extends State<PurchasesPage> {
   final _lines = <_PurchaseFormLine>[_PurchaseFormLine()];
   String? _categoryId, _paymentId, _hydrated, _formError;
   bool _paidManual = false;
+  bool _confirmationOpen = false;
+  PurchaseEditState? _editing;
   int _confirmed = 0, _version = 0, _historyPage = 0;
   @override
   void initState() {
@@ -69,6 +71,7 @@ class _PurchasesPageState extends State<PurchasesPage> {
       _hydrated = null;
       _formError = null;
       _historyPage = 0;
+      _editing = null;
       _version++;
     }
     _hydrate();
@@ -76,11 +79,24 @@ class _PurchasesPageState extends State<PurchasesPage> {
   }
 
   void _hydrate() {
-    final batch = widget.controller.pendingBatches.firstOrNull?.command,
+    final correction =
+        widget.controller.pendingCorrections.firstOrNull?.command;
+    final batch =
+            correction?.updated ??
+            widget.controller.pendingBatches.firstOrNull?.command,
         old = widget.controller.pendingIntakes.firstOrNull?.command;
-    final id = batch?.commandId ?? old?.commandId;
+    final id = correction?.commandId ?? batch?.commandId ?? old?.commandId;
     if (id == null || id == _hydrated) return;
     _hydrated = id;
+    if (correction != null) {
+      _editing = PurchaseEditState(
+        purchaseId: correction.purchaseId,
+        revision: correction.expectedRevision,
+        command: correction.updated,
+        categoryName: '',
+        paymentLabel: '',
+      );
+    }
     _categoryId = batch?.categoryId ?? old!.categoryId;
     _paymentId = batch?.paymentOptionId ?? old!.paymentOptionId;
     _paid.text = _amount(batch?.totalPaidMinor ?? old!.totalCostMinor);
@@ -132,7 +148,9 @@ class _PurchasesPageState extends State<PurchasesPage> {
       data.paymentOptions
           .where((o) => o.id == _paymentId && o.isActive)
           .firstOrNull ??
-      data.paymentOptions.where((o) => o.isActive).firstOrNull;
+      (_editing != null && _paymentId != null
+          ? null
+          : data.paymentOptions.where((o) => o.isActive).firstOrNull);
   void _lineChanged() {
     if (!mounted) return;
     setState(() {
@@ -147,7 +165,9 @@ class _PurchasesPageState extends State<PurchasesPage> {
 
   @override
   Widget build(BuildContext context) {
-    final c = widget.controller, data = c.snapshot, locked = c.formLocked;
+    final c = widget.controller,
+        data = c.snapshot,
+        locked = c.formLocked || _confirmationOpen;
     return FocusTraversalGroup(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -195,6 +215,47 @@ class _PurchasesPageState extends State<PurchasesPage> {
                 '${pending.command.productName} · ${pending.command.quantity} unidades',
                 batch: false,
               ),
+            for (final pending in c.pendingCorrections)
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(20),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        pending.status == 'rejected'
+                            ? 'Corrección por revisar'
+                            : 'Corrección pendiente de confirmar',
+                      ),
+                      if (pending.rejectionReason != null)
+                        Text(pending.rejectionReason!),
+                      const SizedBox(height: 12),
+                      FilledButton(
+                        onPressed: c.busy
+                            ? null
+                            : () => pending.status == 'rejected'
+                                  ? c.discardCorrection(
+                                      pending.command.commandId,
+                                    )
+                                  : c.retryCorrection(
+                                      pending.command.commandId,
+                                    ),
+                        child: Text(
+                          pending.status == 'rejected'
+                              ? 'Revisar cambios'
+                              : 'Reintentar la misma corrección',
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            if (_editing != null)
+              InventoryNotice(
+                kind: InventoryNoticeKind.information,
+                text:
+                    'Editando la compra del ${InventoryController.isoDate(_editing!.command.occurredAtUtc.subtract(const Duration(hours: 5)))}. Al guardar se ajustarán existencias y pago.',
+              ),
             Card(
               child: Padding(
                 padding: const EdgeInsets.all(24),
@@ -204,7 +265,9 @@ class _PurchasesPageState extends State<PurchasesPage> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Ingreso de productos',
+                        _editing == null
+                            ? 'Ingreso de productos'
+                            : 'Editar compra',
                         style: Theme.of(context).textTheme.titleLarge,
                       ),
                       const SizedBox(height: 16),
@@ -392,7 +455,8 @@ class _PurchasesPageState extends State<PurchasesPage> {
               'Diferencia (pagado − costos): ${_paidValue == null || _costTotal > Money.maxMinorUnits ? '—' : inventoryMoney(_paidValue! - _costTotal.toInt(), widget.profile)}',
               key: const Key('intake-difference'),
             ),
-            if (_payment(data)?.isInvestment != true &&
+            if (_editing == null &&
+                _payment(data)?.isInvestment != true &&
                 (_paidValue ?? 0) > (_payment(data)?.balanceMinor ?? 0))
               const Text(
                 'El saldo no alcanza para pagar esta compra.',
@@ -412,9 +476,18 @@ class _PurchasesPageState extends State<PurchasesPage> {
                         : Icons.inventory_2_outlined,
                   ),
                   label: Text(
-                    c.confirming ? 'Guardando compra…' : 'Registrar compra',
+                    c.confirming
+                        ? 'Guardando compra…'
+                        : _editing == null
+                        ? 'Registrar compra'
+                        : 'Guardar cambios',
                   ),
                 ),
+                if (_editing != null)
+                  OutlinedButton(
+                    onPressed: locked ? null : _cancelEdit,
+                    child: const Text('Cancelar edición'),
+                  ),
                 if (data.paymentOptions.any(
                   (o) => o.isActive && o.canRecordOpening,
                 ))
@@ -467,11 +540,12 @@ class _PurchasesPageState extends State<PurchasesPage> {
       ],
     ),
   );
-  Future<void> _receive() async {
+  PurchaseBatchCommand? _readPurchase() {
     var valid = _header.currentState!.validate();
     final payment = _payment(widget.controller.snapshot!);
-    if (_categoryId == null || payment == null) return;
-    final at = DateTime.now().toUtc(), items = <StockIntakeCommand>[];
+    if (_categoryId == null || payment == null) return null;
+    final at = _editing?.command.occurredAtUtc ?? DateTime.now().toUtc(),
+        items = <StockIntakeCommand>[];
     for (final line in _lines) {
       final item = line.key.currentState?.command(
         category: _categoryId!,
@@ -484,19 +558,186 @@ class _PurchasesPageState extends State<PurchasesPage> {
         items.add(item);
       }
     }
-    if (!valid) return;
+    if (!valid) return null;
     setState(() => _formError = null);
-    await widget.controller.receiveBatch(
-      PurchaseBatchCommand(
-        commandId: InventoryIds.next(),
-        categoryId: _categoryId!,
-        paymentOptionId: payment.id,
-        totalPaidMinor: _paidValue!,
-        occurredAtUtc: at,
-        items: items,
-      ),
+    final command = PurchaseBatchCommand(
+      commandId: _editing?.purchaseId ?? InventoryIds.next(),
+      categoryId: _categoryId!,
+      paymentOptionId: payment.id,
+      totalPaidMinor: _paidValue!,
+      occurredAtUtc: at,
+      items: items,
     );
+    try {
+      command.validate();
+      command.settlementCosts;
+    } on StockIntakeValidationException catch (error) {
+      setState(() => _formError = error.message);
+      return null;
+    }
+    return command;
   }
+
+  Future<void> _receive() async {
+    final controller = widget.controller;
+    if (_confirmationOpen ||
+        controller.formLocked ||
+        controller.loadError != null ||
+        controller.snapshot == null) {
+      return;
+    }
+    final preview = _readPurchase();
+    if (preview == null) return;
+    final editing = _editing, version = _version;
+    final payment = _payment(controller.snapshot!)!;
+    setState(() => _confirmationOpen = true);
+    bool? accepted;
+    try {
+      accepted = await showDialog<bool>(
+        context: context,
+        barrierDismissible: false,
+        builder: (dialogContext) => AlertDialog(
+          key: const Key('purchase-confirmation'),
+          scrollable: true,
+          title: Text(
+            editing == null ? 'Confirmar compra' : 'Confirmar cambios',
+          ),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                editing == null
+                    ? '¿Deseas registrar esta compra?'
+                    : '¿Deseas guardar los cambios de esta compra?',
+              ),
+              const SizedBox(height: 16),
+              Text(
+                'Total pagado: ${inventoryMoney(preview.totalPaidMinor, widget.profile)}',
+                style: Theme.of(dialogContext).textTheme.titleMedium,
+              ),
+              Text('Pagar desde: ${payment.label}'),
+              const SizedBox(height: 12),
+              for (final item in preview.items)
+                Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Text('${item.quantity} × ${item.productName}'),
+                ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              key: const Key('purchase-confirm-cancel'),
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              key: const Key('purchase-confirm-accept'),
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('Aceptar'),
+            ),
+          ],
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _confirmationOpen = false);
+    }
+    if (accepted != true ||
+        !mounted ||
+        controller != widget.controller ||
+        _version != version ||
+        _editing != editing ||
+        controller.formLocked ||
+        controller.loadError != null) {
+      return;
+    }
+    // Collect again after accepting so a new receipt uses its registration
+    // time. Cancelling never prepares a command or changes any form value.
+    final command = _readPurchase();
+    if (command == null) return;
+    if (editing == null) {
+      await controller.receiveBatch(command);
+    } else {
+      await controller.correctPurchase(
+        PurchaseCorrectionCommand(
+          commandId: InventoryIds.next(),
+          purchaseId: editing.purchaseId,
+          expectedRevision: editing.revision,
+          updated: command,
+          occurredAtUtc: DateTime.now().toUtc(),
+        ),
+      );
+    }
+  }
+
+  void _cancelEdit() => setState(() {
+    _editing = null;
+    _hydrated = null;
+    _lines
+      ..clear()
+      ..add(_PurchaseFormLine());
+    _paid.clear();
+    _paidManual = false;
+    _formError = null;
+    _version++;
+  });
+
+  Future<void> _edit(String id) async {
+    if (widget.controller.formLocked) return;
+    if (_editing != null ||
+        _paid.text.isNotEmpty ||
+        _lines.any((l) => l.key.currentState?.hasContent ?? false)) {
+      final replace = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('¿Cargar otra compra?'),
+          content: const Text(
+            'Los cambios sin guardar del formulario se descartarán.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Conservar formulario'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Cargar compra'),
+            ),
+          ],
+        ),
+      );
+      if (replace != true || !mounted) return;
+    }
+    final state = await widget.controller.loadPurchaseForEdit(id);
+    if (state == null || !mounted) return;
+    setState(() {
+      _editing = state;
+      _categoryId = state.command.categoryId;
+      _paymentId = state.command.paymentOptionId;
+      _paid.text = _amount(state.command.totalPaidMinor);
+      _paidManual = true;
+      _formError = null;
+      _lines
+        ..clear()
+        ..addAll(state.command.items.map((i) => _PurchaseFormLine(initial: i)));
+      _version++;
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _header.currentContext != null) {
+        Scrollable.ensureVisible(
+          _header.currentContext!,
+          duration: const Duration(milliseconds: 250),
+        );
+      }
+    });
+  }
+
+  Widget _editButton(String id) => OutlinedButton.icon(
+    key: ValueKey('purchase-edit-$id'),
+    onPressed: widget.controller.formLocked ? null : () => _edit(id),
+    icon: const Icon(Icons.edit_outlined),
+    label: const Text('Editar compra'),
+  );
 
   Widget _pendingOpening(StockIntakeSnapshot data) {
     final opening = widget.controller.pendingOpening!;
@@ -609,6 +850,10 @@ class _PurchasesPageState extends State<PurchasesPage> {
                   Text(
                     'Ingreso: ${InventoryController.isoDate(entry.command.occurredAtUtc.subtract(const Duration(hours: 5)))}',
                   ),
+                  if (entry.revision > 0)
+                    Text('Corregida · revisión ${entry.revision}'),
+                  if (widget.controller.canEditPurchases)
+                    _editButton(entry.command.commandId),
                 ],
               ),
             ),
@@ -637,6 +882,8 @@ class _PurchasesPageState extends State<PurchasesPage> {
                   Text(
                     'Ingreso: ${InventoryController.isoDate(entry.occurredAtUtc.subtract(const Duration(hours: 5)))}',
                   ),
+                  if (widget.controller.canEditPurchases)
+                    _editButton(entry.commandId),
                 ],
               ),
             ),
