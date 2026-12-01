@@ -1,4 +1,5 @@
 import '../../collections/domain/collections_store.dart';
+import 'credit_policy.dart';
 
 enum PreviousDebtSource { includedInLegacy, additional }
 
@@ -152,7 +153,8 @@ abstract interface class DebtorsStore {
 }
 
 class DebtorsValidationException implements Exception {
-  const DebtorsValidationException(this.message);
+  const DebtorsValidationException(this.message, {this.creditBlock});
+  final CreditBlock? creditBlock;
   final String message;
   @override
   String toString() => message;

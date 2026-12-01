@@ -1,9 +1,11 @@
 import 'package:flutter/foundation.dart';
 import '../domain/debtors_store.dart';
+import '../domain/credit_policy.dart';
 
 class DebtorsController extends ChangeNotifier {
   DebtorsController({required this.store});
   final DebtorsStore store;
+  final creditAlert = ValueNotifier<CreditBlock?>(null);
   DebtorsSnapshot? snapshot;
   bool busy = false, _disposed = false;
   String? error, message, lastPersonId;
@@ -69,6 +71,9 @@ class DebtorsController extends ChangeNotifier {
       await action();
       ok = true;
     } catch (e) {
+      if (e is DebtorsValidationException && e.creditBlock != null) {
+        creditAlert.value = e.creditBlock;
+      }
       error = e.toString();
     }
     try {
@@ -111,6 +116,7 @@ class DebtorsController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    creditAlert.dispose();
     super.dispose();
   }
 }

@@ -14,11 +14,12 @@ import 'catalog_corrections_schema.dart';
 import 'membership_schema.dart';
 import 'membership_voucher_schema.dart';
 import 'membership_corrections_schema.dart';
+import 'credit_policy_schema.dart';
 part 'split_payment_schema.dart';
 
 /// Immutable bootstrap schema. Later changes require a new schema version.
 abstract final class DatabaseSchema {
-  static const int version = 30;
+  static const int version = 31;
   static String utcSortKey(String expression) => _utcSortKey(expression);
 
   // ASCII VS20: a file-format marker, independent of the original POS.
@@ -100,6 +101,7 @@ abstract final class DatabaseSchema {
     28 => 'elven_memberships_v28',
     29 => 'monthly_store_vouchers_v29',
     30 => 'audited_membership_corrections_v30',
+    31 => 'continuous_debtor_credit_policy_v31',
     _ => throw ArgumentError.value(version, 'version'),
   };
 
@@ -134,8 +136,13 @@ abstract final class DatabaseSchema {
     28 => checksum(migration28Statements.join('\n;\n')),
     29 => checksum(migration29Statements.join('\n;\n')),
     30 => checksum(migration30Statements.join('\n;\n')),
+    31 => checksum(migration31Statements.join('\n;\n')),
     _ => throw ArgumentError.value(version, 'version'),
   };
+
+  static final List<String> migration31Statements = List.unmodifiable(
+    CreditPolicySchema.statements,
+  );
 
   static final List<String> migration30Statements = List.unmodifiable(
     MembershipCorrectionsSchema.statements,

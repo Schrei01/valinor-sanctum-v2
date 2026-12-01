@@ -1,4 +1,5 @@
 import 'dart:convert';
+import '../../debtors/domain/credit_policy.dart';
 import '../../memberships/domain/membership.dart';
 import '../../inventory/domain/inventory_store.dart';
 import '../../debtors/domain/debtors_store.dart';
@@ -309,7 +310,8 @@ abstract interface class QuickSalesStore {
 }
 
 class QuickSalesValidationException implements Exception {
-  const QuickSalesValidationException(this.message);
+  const QuickSalesValidationException(this.message, {this.creditBlock});
+  final CreditBlock? creditBlock;
   final String message;
   @override
   String toString() => message;

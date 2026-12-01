@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../../debtors/domain/credit_policy.dart';
 import '../domain/account_voucher.dart';
 
 import 'package:flutter/foundation.dart';
@@ -16,6 +17,7 @@ class QuickSalesController extends ChangeNotifier {
   });
 
   final QuickSalesStore store;
+  final creditAlert = ValueNotifier<CreditBlock?>(null);
   final Duration autosaveDelay;
   QuickSalesSnapshot? snapshot;
   bool loading = false;
@@ -712,6 +714,7 @@ class QuickSalesController extends ChangeNotifier {
       await _reload();
       return true;
     } on QuickSalesValidationException catch (failure) {
+      if (failure.creditBlock != null) creditAlert.value = failure.creditBlock;
       if (card.preparation != null) {
         card.preparation = null;
         card.pending = null;
@@ -891,6 +894,7 @@ class QuickSalesController extends ChangeNotifier {
       card.timer?.cancel();
     }
     _disposed = true;
+    creditAlert.dispose();
     super.dispose();
   }
 }
