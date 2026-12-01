@@ -331,6 +331,9 @@ void main() {
           jsonEncode(
             (await disk.database.query(row.key)).map((item) {
               final prior = Map<String, Object?>.from(item);
+              if (row.key == 'inventory_movements') {
+                expect(prior.remove('purchase_correction_line_id'), isNull);
+              }
               if (row.key == 'quick_sales_lines') {
                 expect(prior.remove('membership_discount'), 0);
                 expect(prior.remove('voucher_selected'), 0);

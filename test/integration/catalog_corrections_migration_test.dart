@@ -140,6 +140,9 @@ void main() {
           );
           final priorColumns = after.map((row) {
             final copy = Map<String, Object?>.from(row);
+            if (table.key == 'inventory_movements') {
+              expect(copy.remove('purchase_correction_line_id'), isNull);
+            }
             if (table.key == 'quick_sales_lines') {
               expect(copy.remove('membership_discount'), 0);
               expect(copy.remove('voucher_selected'), 0);

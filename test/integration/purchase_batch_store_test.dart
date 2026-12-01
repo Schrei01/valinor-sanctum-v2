@@ -347,8 +347,13 @@ void main() {
         for (final entry in prior.entries) {
           expect(
             jsonEncode(
-              (await disk.database.query(entry.key)).map(jsonEncode).toList()
-                ..sort(),
+              (await disk.database.query(entry.key)).map((row) {
+                final copy = Map<String, Object?>.from(row);
+                if (entry.key == 'inventory_movements') {
+                  expect(copy.remove('purchase_correction_line_id'), isNull);
+                }
+                return jsonEncode(copy);
+              }).toList()..sort(),
             ),
             entry.value,
             reason: entry.key,

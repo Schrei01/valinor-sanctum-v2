@@ -259,6 +259,18 @@ extension _PurchaseCorrections on SqliteStockIntakeStore {
         return _preparedCorrection(old.single);
       }
       await SqliteStockIntakeStore._unused(txn, c.commandId);
+      final reserved = await txn.rawQuery(
+        '''
+        SELECT command_id FROM paid_purchase_requests WHERE command_id=?
+        UNION ALL SELECT command_id FROM purchase_batch_requests WHERE command_id=?
+        UNION ALL SELECT child_command_id FROM purchase_batch_items WHERE child_command_id=?''',
+        [c.commandId, c.commandId, c.commandId],
+      );
+      if (reserved.isNotEmpty) {
+        throw const StockIntakeValidationException(
+          'El identificador pertenece a otra compra.',
+        );
+      }
       final ids = <String, dynamic>{};
       final plan = await _correctionPlan(txn, c, ids);
       final row = <String, Object?>{
@@ -385,6 +397,18 @@ extension _PurchaseCorrections on SqliteStockIntakeStore {
           'price': item.listPriceMinor,
         });
       } else {
+        final physical = (await txn.query(
+          'catalog_items',
+          where: 'id=?',
+          whereArgs: [current.id],
+        )).single;
+        if (physical['kind'] != 'product' ||
+            physical['unit_code'] != 'unit' ||
+            physical['quantity_scale'] != 0) {
+          throw const StockIntakeValidationException(
+            'La compra solo admite productos físicos por unidades.',
+          );
+        }
         if (item.expectedProduct == null ||
             jsonEncode(_correctionProductJson(current)) !=
                 jsonEncode(_correctionProductJson(item.expectedProduct!))) {

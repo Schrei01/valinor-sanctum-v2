@@ -23,7 +23,8 @@ Future<Map<String, List<Map<String, Object?>>>> rows(
         {
           for (final e in row.entries)
             if (!((table['name'] == 'inventory_movements' &&
-                    e.key == 'stock_addition_id') ||
+                    (e.key == 'stock_addition_id' ||
+                        e.key == 'purchase_correction_line_id')) ||
                 (table['name'] == 'quick_sales_accounts' &&
                     e.key == 'created_at_utc')))
               e.key: e.value,
