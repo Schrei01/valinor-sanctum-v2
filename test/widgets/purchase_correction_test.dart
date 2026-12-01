@@ -121,6 +121,35 @@ class _Corrections extends FakeStockIntakeStore
 }
 
 void main() {
+  test(
+    'invalid duplicate product is a visible validation error and leaves the form editable',
+    () async {
+      final store = _Corrections();
+      final actual = StockIntakeController(store: store);
+      addTearDown(actual.dispose);
+      await actual.load();
+      final state = await actual.loadPurchaseForEdit('purchase');
+      final original = state!.command;
+      final invalid = PurchaseCorrectionCommand(
+        commandId: 'invalid',
+        purchaseId: 'purchase',
+        expectedRevision: 0,
+        occurredAtUtc: DateTime.utc(2026, 12, 1),
+        updated: PurchaseBatchCommand(
+          commandId: 'purchase',
+          categoryId: 'food',
+          paymentOptionId: 'cash',
+          totalPaidMinor: 5000,
+          occurredAtUtc: original.occurredAtUtc,
+          items: [original.items.single, original.items.single],
+        ),
+      );
+      expect(await actual.correctPurchase(invalid), isFalse);
+      expect(actual.operationError, contains('No repitas'));
+      expect(actual.formLocked, isFalse);
+      expect(store.corrections, isEmpty);
+    },
+  );
   for (final width in [1120.0, 400.0]) {
     testWidgets(
       'edit hydrates saved fields and saves one correction at width $width',

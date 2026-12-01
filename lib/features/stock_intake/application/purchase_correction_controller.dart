@@ -41,8 +41,12 @@ extension PurchaseCorrectionController on StockIntakeController {
     }
     try {
       command.updated.validate();
-    } on ArgumentError catch (e) {
-      operationError = e.message.toString();
+    } catch (e) {
+      operationError = e is StockIntakeValidationException
+          ? e.message
+          : e is ArgumentError
+          ? e.message.toString()
+          : 'Revisa los datos de la compra.';
       _emit();
       return false;
     }
