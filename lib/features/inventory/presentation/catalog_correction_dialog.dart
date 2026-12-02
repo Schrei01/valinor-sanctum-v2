@@ -38,6 +38,9 @@ class _CatalogCorrectionDialogState extends State<CatalogCorrectionDialog> {
       _minimum = TextEditingController(),
       _fixed = TextEditingController();
   final _parts = <_EventPart>[];
+  final _nameFocus = FocusNode(), _priceFocus = FocusNode();
+  // Autocomplete owns this node and disposes it with its product field.
+  FocusNode? _productFocus;
   final _retiredParts = <_EventPart>[];
   CatalogProduct? _product;
   CatalogEventState? _event;
@@ -128,6 +131,30 @@ class _CatalogCorrectionDialogState extends State<CatalogCorrectionDialog> {
           'No se pudieron recuperar las correcciones pendientes. Cierra y vuelve a abrir el menú.';
     }
     if (mounted) setState(() => _busy = false);
+    _focusField(product: true);
+  }
+
+  void _focusField({bool product = false}) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _locked || ModalRoute.of(context)?.isCurrent == false) {
+        return;
+      }
+      if (product) {
+        _productFocus?.requestFocus();
+      } else if (_product != null && (!_isEvent || _event != null)) {
+        final node = widget.kind == CatalogCorrectionKind.price
+            ? _priceFocus
+            : _nameFocus;
+        final text = widget.kind == CatalogCorrectionKind.price
+            ? _price
+            : _name;
+        node.requestFocus();
+        text.selection = TextSelection(
+          baseOffset: 0,
+          extentOffset: text.text.length,
+        );
+      }
+    });
   }
 
   Future<void> _select(CatalogProduct p) async {
@@ -140,7 +167,10 @@ class _CatalogCorrectionDialogState extends State<CatalogCorrectionDialog> {
       _error = null;
       _busy = _isEvent;
     });
-    if (!_isEvent) return;
+    if (!_isEvent) {
+      _focusField();
+      return;
+    }
     try {
       final state = await widget.store.loadEvent(p.id);
       if (!mounted) return;
@@ -170,11 +200,14 @@ class _CatalogCorrectionDialogState extends State<CatalogCorrectionDialog> {
       }
     } finally {
       if (mounted) setState(() => _busy = false);
+      _focusField();
     }
   }
 
   @override
   void dispose() {
+    _nameFocus.dispose();
+    _priceFocus.dispose();
     for (final c in [_name, _price, _minimum, _fixed]) {
       c.dispose();
     }
@@ -308,6 +341,7 @@ class _CatalogCorrectionDialogState extends State<CatalogCorrectionDialog> {
   ) => TextField(
     key: Key(key),
     controller: controller,
+    focusNode: identical(controller, _price) ? _priceFocus : null,
     enabled: !_locked,
     keyboardType: TextInputType.number,
     inputFormatters: [const GroupedNumberFormatter()],
@@ -367,26 +401,28 @@ class _CatalogCorrectionDialogState extends State<CatalogCorrectionDialog> {
                               false),
                     ),
                     onSelected: _select,
-                    fieldViewBuilder: (context, text, focus, submit) =>
-                        TextField(
-                          key: const Key('catalog-correction-product'),
-                          controller: text,
-                          focusNode: focus,
-                          enabled: !_locked,
-                          decoration: InputDecoration(
-                            labelText: _isEvent ? 'Evento' : 'Producto',
-                            hintText: 'Buscar por nombre o SKU',
-                          ),
-                          onChanged: (value) {
-                            if (value != _product?.name) {
-                              setState(() {
-                                _product = null;
-                                _event = null;
-                              });
-                            }
-                          },
-                          onSubmitted: (_) => submit(),
+                    fieldViewBuilder: (context, text, focus, submit) {
+                      _productFocus = focus;
+                      return TextField(
+                        key: const Key('catalog-correction-product'),
+                        controller: text,
+                        focusNode: focus,
+                        enabled: !_locked,
+                        decoration: InputDecoration(
+                          labelText: _isEvent ? 'Evento' : 'Producto',
+                          hintText: 'Buscar por nombre o SKU',
                         ),
+                        onChanged: (value) {
+                          if (value != _product?.name) {
+                            setState(() {
+                              _product = null;
+                              _event = null;
+                            });
+                          }
+                        },
+                        onSubmitted: (_) => submit(),
+                      );
+                    },
                   ),
                   if (_product != null) ...[
                     const SizedBox(height: 16),
@@ -394,6 +430,7 @@ class _CatalogCorrectionDialogState extends State<CatalogCorrectionDialog> {
                       TextField(
                         key: const Key('catalog-correction-name'),
                         controller: _name,
+                        focusNode: _nameFocus,
                         enabled: !_locked,
                         maxLength: 120,
                         decoration: const InputDecoration(labelText: 'Nombre'),

@@ -2,6 +2,7 @@ import '../../../core/presentation/grouped_number_formatter.dart';
 import '../../debtors/presentation/credit_alert_listener.dart';
 import '../../../core/domain/money.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../../debtors/domain/debtors_store.dart';
 import '../../../core/presentation/financial_total.dart';
 
@@ -546,6 +547,10 @@ class _QuickAccountCardState extends State<_QuickAccountCard> {
                   data: widget.data,
                   profile: widget.profile,
                   locked: locked,
+                  productFocusRequest: controller.productFocusLineId == line.id
+                      ? controller.productFocusRequest
+                      : 0,
+                  onAddLine: () => controller.addLine(account.id),
                   onChanged: (value) => controller.editLine(account.id, value),
                   onRemove: () => controller.removeLine(account.id, line.id),
                 ),
@@ -781,6 +786,92 @@ class _QuickAccountCardState extends State<_QuickAccountCard> {
   }
 }
 
+/// The autocomplete owns keyboard navigation and Enter selection. This view
+/// shows that same selection and keeps it visible as arrows move through it.
+class _QuickProductOptions extends StatefulWidget {
+  const _QuickProductOptions({
+    required this.lineId,
+    required this.rows,
+    required this.highlightedProductId,
+    required this.availability,
+    required this.profile,
+    required this.onSelected,
+  });
+  final String lineId;
+  final List<CatalogProduct> rows;
+  final String? highlightedProductId;
+  final String Function(CatalogProduct) availability;
+  final BusinessProfile profile;
+  final ValueChanged<CatalogProduct> onSelected;
+
+  @override
+  State<_QuickProductOptions> createState() => _QuickProductOptionsState();
+}
+
+class _QuickProductOptionsState extends State<_QuickProductOptions> {
+  final _scroll = ScrollController();
+  final _keys = <String, GlobalKey>{};
+
+  @override
+  void didUpdateWidget(covariant _QuickProductOptions oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.highlightedProductId != oldWidget.highlightedProductId) {
+      final id = widget.highlightedProductId;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted ||
+            id != widget.highlightedProductId ||
+            !_scroll.hasClients) {
+          return;
+        }
+        final index = widget.rows.indexWhere((p) => p.id == id);
+        if (index < 0) return;
+        final target = _keys[id]?.currentContext;
+        if (target != null) {
+          Scrollable.ensureVisible(target, alignment: 0.5);
+        } else {
+          // As in Material's autocomplete, scroll to the edge when a lazy
+          // row has not been built (for example Home/End navigation).
+          _scroll.jumpTo(index == 0 ? 0 : _scroll.position.maxScrollExtent);
+        }
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => ListView.builder(
+    key: ValueKey('quick-options-${widget.lineId}'),
+    controller: _scroll,
+    padding: const EdgeInsets.symmetric(vertical: 6),
+    shrinkWrap: true,
+    itemCount: widget.rows.length,
+    itemBuilder: (context, index) {
+      final product = widget.rows[index];
+      return ListTile(
+        key: _keys.putIfAbsent(product.id, GlobalKey.new),
+        dense: true,
+        selected: product.id == widget.highlightedProductId,
+        selectedTileColor: Theme.of(context).colorScheme.secondaryContainer,
+        title: Text(product.name),
+        subtitle: Text(
+          '${product.sku == null ? '' : '${product.sku} · '}${widget.availability(product)}',
+        ),
+        trailing: Text(
+          product.isVariablePrice
+              ? 'Valor vendido'
+              : inventoryMoney(product.listPriceMinor, widget.profile),
+        ),
+        onTap: () => widget.onSelected(product),
+      );
+    },
+  );
+}
+
 class _QuickLineEditor extends StatefulWidget {
   const _QuickLineEditor({
     super.key,
@@ -789,6 +880,8 @@ class _QuickLineEditor extends StatefulWidget {
     required this.data,
     required this.profile,
     required this.locked,
+    required this.productFocusRequest,
+    required this.onAddLine,
     required this.onChanged,
     required this.onRemove,
   });
@@ -797,6 +890,8 @@ class _QuickLineEditor extends StatefulWidget {
   final QuickSalesSnapshot data;
   final BusinessProfile profile;
   final bool locked;
+  final int productFocusRequest;
+  final VoidCallback onAddLine;
   final ValueChanged<QuickSaleLine> onChanged;
   final VoidCallback onRemove;
   @override
@@ -828,8 +923,32 @@ class _QuickLineEditorState extends State<_QuickLineEditor> {
       widget.data.products.where((item) => item.id == id).firstOrNull;
 
   @override
+  void initState() {
+    super.initState();
+    _focusProductWhenReady();
+  }
+
+  void _focusProductWhenReady() {
+    final request = widget.productFocusRequest;
+    if (request == 0) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted ||
+          widget.locked ||
+          widget.productFocusRequest != request ||
+          ModalRoute.of(context)?.isCurrent == false) {
+        return;
+      }
+      Scrollable.ensureVisible(context, alignment: 0.3);
+      _productFocus.requestFocus();
+    });
+  }
+
+  @override
   void didUpdateWidget(covariant _QuickLineEditor oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (widget.productFocusRequest != oldWidget.productFocusRequest) {
+      _focusProductWhenReady();
+    }
     if (widget.line.productId != oldWidget.line.productId &&
         widget.line.productId != null) {
       _product.text = _productFor(widget.line.productId)?.name ?? '';
@@ -989,63 +1108,59 @@ class _QuickLineEditorState extends State<_QuickLineEditor> {
                 maxHeight: 240,
                 maxWidth: MediaQuery.sizeOf(context).width < 500 ? 285 : 420,
               ),
-              child: ListView.builder(
-                key: ValueKey('quick-options-${line.id}'),
-                padding: const EdgeInsets.symmetric(vertical: 6),
-                shrinkWrap: true,
-                itemCount: rows.length,
-                itemBuilder: (context, index) {
-                  final product = rows[index];
-                  return ListTile(
-                    dense: true,
-                    title: Text(product.name),
-                    subtitle: Text(
-                      '${product.sku == null ? '' : '${product.sku} · '}${_availability(product)}',
-                    ),
-                    trailing: Text(
-                      product.isVariablePrice
-                          ? 'Valor vendido'
-                          : inventoryMoney(
-                              product.listPriceMinor,
-                              widget.profile,
-                            ),
-                    ),
-                    onTap: () => select(product),
-                  );
-                },
+              child: _QuickProductOptions(
+                lineId: line.id,
+                rows: rows,
+                highlightedProductId: options
+                    .elementAtOrNull(AutocompleteHighlightedOption.of(context))
+                    ?.id,
+                availability: _availability,
+                profile: widget.profile,
+                onSelected: select,
               ),
             ),
           ),
         );
       },
     );
-    final quantityField = TextField(
-      key: ValueKey('quick-quantity-${line.id}'),
-      controller: _quantity,
-      focusNode: _quantityFocus,
-      enabled: !widget.locked,
-      keyboardType: TextInputType.number,
-      inputFormatters: [
-        const GroupedNumberFormatter(integerOnly: true, maxDigits: 10),
-      ],
-      decoration: const InputDecoration(
-        labelText: 'Cant.',
-        isDense: true,
-        helperText: ' ',
-      ),
-      textInputAction: TextInputAction.next,
-      onChanged: (value) => widget.onChanged(
-        QuickSaleLine(
-          id: line.id,
-          productId: line.productId,
-          quantityText: value.replaceAll('.', ''),
-          membershipDiscount: line.membershipDiscount,
-          unitPriceMinor: line.unitPriceMinor,
-          paymentOptionId: line.paymentOptionId,
-          paymentParts: line.paymentParts,
-          useVoucher: line.useVoucher,
-          voucherMinor: line.voucherMinor,
-          voucherPeriodId: line.voucherPeriodId,
+    final quantityField = CallbackShortcuts(
+      bindings: {
+        const SingleActivator(
+          LogicalKeyboardKey.keyJ,
+          control: true,
+          includeRepeats: false,
+        ): () {
+          if (_quantityFocus.hasFocus && !widget.locked) widget.onAddLine();
+        },
+      },
+      child: TextField(
+        key: ValueKey('quick-quantity-${line.id}'),
+        controller: _quantity,
+        focusNode: _quantityFocus,
+        enabled: !widget.locked,
+        keyboardType: TextInputType.number,
+        inputFormatters: [
+          const GroupedNumberFormatter(integerOnly: true, maxDigits: 10),
+        ],
+        decoration: const InputDecoration(
+          labelText: 'Cant.',
+          isDense: true,
+          helperText: ' ',
+        ),
+        textInputAction: TextInputAction.next,
+        onChanged: (value) => widget.onChanged(
+          QuickSaleLine(
+            id: line.id,
+            productId: line.productId,
+            quantityText: value.replaceAll('.', ''),
+            membershipDiscount: line.membershipDiscount,
+            unitPriceMinor: line.unitPriceMinor,
+            paymentOptionId: line.paymentOptionId,
+            paymentParts: line.paymentParts,
+            useVoucher: line.useVoucher,
+            voucherMinor: line.voucherMinor,
+            voucherPeriodId: line.voucherPeriodId,
+          ),
         ),
       ),
     );

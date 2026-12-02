@@ -1,5 +1,6 @@
 import 'dart:ui' show AppExitResponse;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:valinor_sanctum_2/app/sanctum_app.dart';
 import 'package:valinor_sanctum_2/features/sales/domain/sales_store.dart';
@@ -9,12 +10,14 @@ import 'package:valinor_sanctum_2/features/workspace/domain/workspace_store.dart
 import '../support/fake_quick_sales_store.dart';
 import '../support/fake_sales_store.dart';
 import '../support/fake_workspace_store.dart';
+import '../support/fake_stock_intake_store.dart';
 
 void main() {
   Future<WorkspaceController> open(
     WidgetTester tester,
     FakeQuickSalesStore? quick, {
     FakeSalesStore? sales,
+    FakeStockIntakeStore? purchases,
     bool enterSales = true,
   }) async {
     await tester.binding.setSurfaceSize(const Size(1120, 900));
@@ -35,6 +38,7 @@ void main() {
         profileId: 'test',
         quickSalesStore: quick,
         salesStore: sales,
+        stockIntakeStore: purchases,
       ),
     );
     await controller.initialize();
@@ -112,6 +116,35 @@ void main() {
       expect(find.text('Ventas'), findsNWidgets(2));
       expect(find.byKey(const Key('toggle-previous-accounts')), findsNothing);
       expect(old.drafts.single.label, 'Cuenta previa');
+    },
+  );
+
+  testWidgets(
+    'Ctrl J cannot add sales or purchase rows after switching to Compras',
+    (tester) async {
+      final quick = FakeQuickSalesStore();
+      await open(tester, quick, purchases: FakeStockIntakeStore());
+      final first = quick.accounts.single.lines.single.id;
+      await tester.tap(find.byKey(ValueKey('quick-quantity-$first')));
+      await tester.tap(find.text('Compras'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const Key('intake-quantity')), '4');
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyJ);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pumpAndSettle();
+      expect(find.text('Producto 2'), findsNothing);
+      await tester.tap(find.text('Ventas').first);
+      await tester.pumpAndSettle();
+      expect(find.byKey(ValueKey('quick-quantity-$first')), findsOneWidget);
+      final quantities = find.byWidgetPredicate(
+        (w) =>
+            w is TextField &&
+            w.key is ValueKey<String> &&
+            (w.key! as ValueKey<String>).value.startsWith('quick-quantity-'),
+      );
+      expect(quantities, findsOneWidget);
+      expect(tester.takeException(), isNull);
     },
   );
 

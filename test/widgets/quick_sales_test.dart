@@ -148,6 +148,145 @@ void main() {
     await tap(tester, find.text(product).last);
   }
 
+  Future<void> addShortcut(WidgetTester tester) async {
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyJ);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pumpAndSettle();
+  }
+
+  bool focused(WidgetTester tester, String key) =>
+      tester.widget<TextField>(find.byKey(ValueKey(key))).focusNode!.hasFocus;
+
+  testWidgets(
+    'new and automatically created accounts focus their product once',
+    (tester) async {
+      await controller.load(ensureOpenAccount: true);
+      await open(tester);
+      final first = controller.accounts.single;
+      expect(focused(tester, 'quick-product-${first.lines.single.id}'), isTrue);
+      await enter(
+        tester,
+        find.byKey(ValueKey('quick-quantity-${first.lines.single.id}')),
+        '3',
+      );
+      await controller.flush(first.id);
+      await tester.pumpAndSettle();
+      expect(
+        focused(tester, 'quick-quantity-${first.lines.single.id}'),
+        isTrue,
+      );
+      await tap(tester, find.byKey(const Key('quick-new-account')));
+      final newer = controller.accounts.first;
+      expect(focused(tester, 'quick-product-${newer.lines.single.id}'), isTrue);
+      expect(controller.accounts.last.lines.single.quantityText, '3');
+    },
+  );
+
+  testWidgets(
+    'arrows visibly highlight a product and Enter chooses that option',
+    (tester) async {
+      await open(tester);
+      await tap(tester, find.byKey(const Key('quick-new-account')));
+      await enter(tester, keyed('quick-product-'), 'sint');
+      ListTile row(String text) =>
+          tester.widget<ListTile>(find.widgetWithText(ListTile, text));
+      expect(row('Agua sintética').selected, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+      expect(row('Snack sintético').selected, isTrue);
+      expect(row('Agua sintética').selected, isFalse);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await tester.pumpAndSettle();
+      expect(row('Agua sintética').selected, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(controller.accounts.single.lines.single.productId, 'snack');
+      expect(
+        focused(
+          tester,
+          'quick-quantity-${controller.accounts.single.lines.single.id}',
+        ),
+        isTrue,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('Enter without arrows still chooses the first matching product', (
+    tester,
+  ) async {
+    await open(tester);
+    await tap(tester, find.byKey(const Key('quick-new-account')));
+    await enter(tester, keyed('quick-product-'), 'sint');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(controller.accounts.single.lines.single.productId, 'water');
+  });
+
+  testWidgets('arrow navigation scrolls the highlighted product into view', (
+    tester,
+  ) async {
+    for (var i = 0; i < 20; i++) {
+      store.products.add(
+        CatalogProduct(id: 'series-$i', name: 'Serie $i', listPriceMinor: 100),
+      );
+      store.stock.add(
+        StockPosition(productId: 'series-$i', quantity: 1, totalCostMinor: 0),
+      );
+    }
+    await open(tester);
+    await tap(tester, find.byKey(const Key('quick-new-account')));
+    await enter(tester, keyed('quick-product-'), 'Serie');
+    for (var i = 0; i < 12; i++) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+    }
+    final option = find.widgetWithText(ListTile, 'Serie 12');
+    expect(tester.widget<ListTile>(option).selected, isTrue);
+    expect(option.hitTestable(), findsOneWidget);
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(controller.accounts.single.lines.single.productId, 'series-12');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Ctrl J adds only to the account whose quantity is focused', (
+    tester,
+  ) async {
+    await open(tester);
+    final older = controller.addAccount()!;
+    final newer = controller.addAccount()!;
+    await tester.pumpAndSettle();
+    final oldLine = controller.accounts.last.lines.single.id;
+    await enter(tester, find.byKey(ValueKey('quick-quantity-$oldLine')), '4');
+    await addShortcut(tester);
+    final changed = controller.accounts.singleWhere((a) => a.id == older);
+    expect(changed.lines, hasLength(2));
+    expect(changed.lines.first.quantityText, '4');
+    expect(
+      controller.accounts.singleWhere((a) => a.id == newer).lines,
+      hasLength(1),
+    );
+    expect(focused(tester, 'quick-product-${changed.lines.last.id}'), isTrue);
+    // Product and account name do not own this shortcut.
+    await addShortcut(tester);
+    await enter(
+      tester,
+      find.byKey(ValueKey('quick-label-$older')),
+      'Mesa teclado',
+    );
+    await addShortcut(tester);
+    expect(
+      controller.accounts.singleWhere((a) => a.id == older).lines,
+      hasLength(2),
+    );
+    expect(store.sales, isEmpty);
+    expect(await controller.flushAll(), isTrue);
+    expect(tester.takeException(), isNull);
+  });
+
   Future<void> capture(WidgetTester tester) async {
     if (!const bool.fromEnvironment('SANCTUM_CAPTURE_QUICK_SALES_PREVIEW')) {
       return;

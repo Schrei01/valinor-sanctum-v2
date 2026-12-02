@@ -2,7 +2,9 @@
 
 Los cambios se entregan en ramas `codex/<incremento>` mediante Pull Requests. Antes del merge deben pasar las pruebas completas de GitHub y, para incrementos de la app, el propietario debe revisar Desarrollo. [Flujo Git vigente](docs/90-flujo-git-pull-requests.md).
 
-**Desarrollo actual 0.58.0** permite registrar gastos de Tesorería desde **Inversión**: aumenta lo pendiente por recuperar y reconoce el gasto sin descontar Caja/Nequi. [Funcionamiento y alcance](docs/122-gastos-desde-inversion.md).
+**Desarrollo actual 0.59.0** mejora el teclado en Ventas: flechas y Enter para elegir productos, **Ctrl+J solo en Cantidad** para agregar una línea a la misma cuenta y foco en Producto al crear cuentas o líneas. Las correcciones de Catálogo enfocan su primer campo y Cantidad admite Enter para aplicar el ajuste. [Guía](docs/124-atajos-ventas-catalogo.md).
+
+**Desarrollo 0.58.0** permite registrar gastos de Tesorería desde **Inversión**: aumenta lo pendiente por recuperar y reconoce el gasto sin descontar Caja/Nequi. [Funcionamiento y alcance](docs/122-gastos-desde-inversion.md).
 
 **Desarrollo 0.57.1** pide confirmar la compra antes de guardarla: **Aceptar** registra y **Cancelar** conserva el formulario para seguir editándolo. [Confirmación](docs/120-confirmar-compras.md). Conserva **Editar compra** en el historial: recupera los datos guardados y corrige esa misma compra, ajustando inventario, dinero e Inversión. Permite cambiar la cuenta de pago y conserva los costos de las ventas anteriores. [Funcionamiento y límites](docs/119-editar-compras.md).
 
@@ -13,8 +15,8 @@ El costo fijo de Eventos financiado por Inversión se suma al saldo pendiente de
 Nequi. Los premios consumidos no duplican la inversión. **Ver historial** reúne
 los movimientos anteriores y actuales sin un bloque adicional. Abre **Iniciar
 Valinor Sanctum.cmd**; usa la base de desarrollo existente, con respaldo al migrar
-al esquema 33. Producción 1.16.0 usa Documentos y el esquema 33.
-[Gastos desde Inversión en Producción](docs/123-produccion-1160.md).
+al esquema 33. Producción 1.17.0 usa Documentos y el esquema 33.
+[Teclado en Producción 1.17.0](docs/125-produccion-1170.md).
 [Funcionamiento de inversión](docs/68-inversion-por-recuperar.md). Tesorería ya no muestra Pagos a proveedores; las devoluciones de inversión usan Registrar devolución. [Ajuste 0.32.1](docs/69-tesoreria-sin-proveedores.md).
 
 Se conserva la última versión de cada edición. Publicar Producción mantiene la
@@ -42,13 +44,13 @@ El ajuste 0.7.2 se describe en [Filtros del catálogo](docs/25-filtros-catalogo.
 
 La **edición de Producción 1.16.0** se instala con `dist/Valinor-Sanctum-1.16.0-Produccion-Instalar.exe`. Se identifica como **Producción** en ventana, interfaz y accesos; usa `%USERPROFILE%\Documents\sanctum2.sqlite3` y `legacy-treasury.json`. Incluye edición de compras y confirmación antes de guardar. Si falta la base, crea Valinor/COP/0 decimales; si existe, conserva sus datos y crea un respaldo antes de migrar al esquema32. Instalación, actualización y desinstalación conservan base e historial. El paquete no incluye datos privados. [Producción1.16.0, actualización y verificaciones](docs/123-produccion-1160.md).
 
-La **edición de desarrollo portable 0.58.0** está en `dist/ValinorSanctum2` y en `dist/valinor-sanctum-2-0.58.0-development-windows-x64.zip`. **Iniciar Valinor Sanctum.cmd** abre esta edición y usa la base `data/development/valinor/sanctum2.sqlite3`, seleccionada por `data/development/active-workspace.json`. Conserva DLL y carpeta data junto al ejecutable; el ZIP no incluye la base. [Confirmación de compras](docs/120-confirmar-compras.md).
+La **edición de desarrollo portable 0.59.0** está en `dist/ValinorSanctum2` y en `dist/valinor-sanctum-2-0.59.0-development-windows-x64.zip`. **Iniciar Valinor Sanctum.cmd** abre esta edición y usa la base `data/development/valinor/sanctum2.sqlite3`, seleccionada por `data/development/active-workspace.json`. Conserva DLL y carpeta data junto al ejecutable; el ZIP no incluye la base. [Confirmación de compras](docs/120-confirmar-compras.md).
 
 En **Eventos**, **Pagar costo fijo desde** permite elegir **Inversión** además de Caja y Nequi. El costo fijo pagado personalmente aumenta Inversión por recuperar; los premios consumen existencias sin aumentar otra vez esa deuda. [Eventos con inversión 0.33.0](docs/70-eventos-inversion.md).
 
 La **forma de pago** se elige junto al total y aplica a toda la cuenta. **Dividir cuenta** reparte el total entre Efectivo, Transferencia y Deudas, usando la persona del encabezado. Al guardar bloquea el selector con **Pago dividido**. **Editar división** revisa los importes; **Volver a pago único** limpia el reparto y pide elegir un medio. Si cambia el consumo, hay que revisar la división antes de registrar, incluso tras reabrir. Reportes e historial conservan los importes por medio y los productos se entregan una sola vez. [Pago por cuenta 0.30.0](docs/64-pago-por-cuenta.md).
 
-Ambas ediciones conservan sus datos en ubicaciones distintas. Desarrollo portable0.58.0 mantiene su base independiente. Producción1.16.0 actualiza Documentos a v33 con respaldo previo y conserva los ingresos pendientes. Los ejecutables anteriores no pueden abrir bases de versiones más nuevas. El original permanece solo lectura y no comparte base con esta app.
+Ambas ediciones conservan sus datos en ubicaciones distintas. Desarrollo portable0.59.0 mantiene su base independiente. Producción1.17.0 usa Documentos y conserva el esquema33 y los ingresos pendientes; las bases anteriores se migran con respaldo previo. Los ejecutables anteriores no pueden abrir bases de versiones más nuevas. El original permanece solo lectura y no comparte base con esta app.
 
 Si aparece `database v10 is newer than supported v9` u otro aviso de base más nueva, se ha abierto un bundle antiguo. Cierra esa ventana y abre el acceso de la edición correspondiente: Producción instalada o Desarrollo desde la raíz. No borres ni reinicies la base para resolver un ejecutable antiguo.
 

@@ -29,6 +29,17 @@ class QuickSalesController extends ChangeNotifier {
   bool _defaultsReady = false;
   int _readGeneration = 0;
   bool _ensureOpenAccountRequested = false;
+  String? _productFocusLineId;
+  int _productFocusRequest = 0;
+
+  /// One-shot editor intent. It is not part of the saved account or checkout.
+  String? get productFocusLineId => _productFocusLineId;
+  int get productFocusRequest => _productFocusRequest;
+
+  void _focusProduct(String lineId) {
+    _productFocusLineId = lineId;
+    _productFocusRequest++;
+  }
 
   List<QuickSaleAccount> get accounts {
     final values = _cards.values.map((card) => card.account).toList();
@@ -207,6 +218,7 @@ class QuickSalesController extends ChangeNotifier {
       accountPaymentOptionId: firstLine.paymentOptionId,
     );
     _cards[id] = _CardState(account)..generation = 1;
+    _focusProduct(firstLine.id);
     _schedule(id);
     notice = null;
     _emit();
@@ -256,22 +268,18 @@ class QuickSalesController extends ChangeNotifier {
 
   void addLine(String id) {
     final card = _cards[id];
-    if (card == null) return;
+    if (_disposed || card == null || isLocked(id)) return;
     if (card.account.lines.length >= 100) {
       card.error = 'Cada cuenta admite hasta 100 líneas.';
       _emit();
       return;
     }
-    _change(
-      id,
-      lines: [
-        ...card.account.lines,
-        _emptyLine(
-          inherit: true,
-          paymentOptionId: card.account.singlePaymentOptionId,
-        ),
-      ],
+    final line = _emptyLine(
+      inherit: true,
+      paymentOptionId: card.account.singlePaymentOptionId,
     );
+    _focusProduct(line.id);
+    _change(id, lines: [...card.account.lines, line]);
   }
 
   void removeLine(String id, String lineId) {

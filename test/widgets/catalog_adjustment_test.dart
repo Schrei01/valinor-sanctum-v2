@@ -182,6 +182,39 @@ void main() {
   });
 
   testWidgets(
+    'quantity correction focuses search then units and Enter applies once',
+    (t) async {
+      await open(t);
+      await tap(t, find.text('Catálogo'));
+      await shortcut(t);
+      final search = find.byKey(const Key('stock-adjustment-product'));
+      expect(t.widget<TextField>(search).focusNode!.hasFocus, isTrue);
+      await t.enterText(search, 'Cocacola');
+      await t.pumpAndSettle();
+      await t.testTextInput.receiveAction(TextInputAction.done);
+      await t.pumpAndSettle();
+      final quantity = find.byKey(const Key('stock-adjustment-quantity'));
+      expect(t.widget<TextField>(quantity).focusNode!.hasFocus, isTrue);
+      await t.enterText(quantity, '0');
+      await t.testTextInput.receiveAction(TextInputAction.done);
+      await t.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsOneWidget);
+      expect(inventory.applied, isEmpty);
+      expect(t.widget<TextField>(quantity).focusNode!.hasFocus, isTrue);
+      await t.enterText(quantity, '-2');
+      await t.testTextInput.receiveAction(TextInputAction.done);
+      await t.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(inventory.applied, hasLength(1));
+      expect(
+        inventory.stock.singleWhere((p) => p.productId == 'cola').quantity,
+        0,
+      );
+      expect(t.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
     'Ctrl D is confined to Catalog and subtracting to zero hides product and updates full value',
     (t) async {
       await open(t);
