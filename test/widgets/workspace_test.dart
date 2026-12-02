@@ -64,7 +64,7 @@ void main() {
               findsOneWidget,
             );
             expect(
-              find.text(production ? 'Versión 1.15.0' : 'Versión 0.57.1'),
+              find.text(production ? 'Versión 1.16.0' : 'Versión 0.58.0'),
               findsOneWidget,
             );
           }

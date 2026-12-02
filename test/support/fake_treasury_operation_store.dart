@@ -76,9 +76,15 @@ class FakeTreasuryOperationStore implements TreasuryOperationStore {
           command: command,
           status: 'prepared',
           preparedAtUtc: command.occurredAtUtc,
-          sourceAccountName: accounts
-              .firstWhere((account) => account.id == command.sourceAccountId)
-              .name,
+          sourceAccountName:
+              command.sourceAccountId ==
+                  TreasuryExpenseReasons.investmentSourceId
+              ? 'Inversión'
+              : accounts
+                    .firstWhere(
+                      (account) => account.id == command.sourceAccountId,
+                    )
+                    .name,
           destinationAccountName: accounts
               .where((account) => account.id == command.destinationAccountId)
               .firstOrNull
@@ -117,6 +123,10 @@ class FakeTreasuryOperationStore implements TreasuryOperationStore {
       throw confirmFailure!;
     }
     final command = prepared.command;
+    if (command.kind == TreasuryOperationKind.expense &&
+        command.sourceAccountId == TreasuryExpenseReasons.investmentSourceId) {
+      investmentMinor += command.amountMinor;
+    }
     if (command.kind == TreasuryOperationKind.investmentRefund) {
       investmentMinor -= command.amountMinor;
     }

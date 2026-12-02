@@ -67,17 +67,21 @@ class TreasuryOperationController extends ChangeNotifier {
       final source = accounts
           .where((account) => account.id == sourceAccountId)
           .firstOrNull;
-      if (source == null ||
-          (kind != TreasuryOperationKind.transfer &&
-              source.role != TreasuryAccountRole.cash &&
-              source.role != TreasuryAccountRole.nequi)) {
+      final investmentExpense =
+          kind == TreasuryOperationKind.expense &&
+          sourceAccountId == TreasuryExpenseReasons.investmentSourceId;
+      if (!investmentExpense &&
+          (source == null ||
+              (kind != TreasuryOperationKind.transfer &&
+                  source.role != TreasuryAccountRole.cash &&
+                  source.role != TreasuryAccountRole.nequi))) {
         throw ArgumentError('Elige una cuenta válida para la operación.');
       }
       final destination = accounts
           .where((account) => account.id == destinationAccountId)
           .firstOrNull;
       if (kind == TreasuryOperationKind.transfer &&
-          (destination == null || destination.id == source.id)) {
+          (destination == null || destination.id == source?.id)) {
         throw ArgumentError('Elige dos cuentas distintas para transferir.');
       }
       if (kind != TreasuryOperationKind.transfer &&
@@ -87,8 +91,13 @@ class TreasuryOperationController extends ChangeNotifier {
       if (amountMinor <= 0 || BigInt.from(amountMinor) > Money.maxMinorUnits) {
         throw ArgumentError('El valor debe ser mayor que cero.');
       }
-      if (amountMinor > source.balanceMinor) {
+      if (!investmentExpense && amountMinor > source!.balanceMinor) {
         throw ArgumentError('El saldo de ${source.name} no alcanza.');
+      }
+      if (investmentExpense &&
+          BigInt.from(snapshot!.investmentMinor) + BigInt.from(amountMinor) >
+              Money.maxMinorUnits) {
+        throw ArgumentError('La inversión supera el límite permitido.');
       }
       if (kind == TreasuryOperationKind.investmentRefund &&
           amountMinor > snapshot!.investmentMinor) {
@@ -114,7 +123,7 @@ class TreasuryOperationController extends ChangeNotifier {
       final command = TreasuryOperationCommand(
         commandId: InventoryIds.next(),
         kind: kind,
-        sourceAccountId: source.id,
+        sourceAccountId: sourceAccountId,
         destinationAccountId: destination?.id,
         amountMinor: amountMinor,
         reason: kind == TreasuryOperationKind.transfer
@@ -130,7 +139,7 @@ class TreasuryOperationController extends ChangeNotifier {
         command: command,
         status: 'prepared',
         preparedAtUtc: now,
-        sourceAccountName: source.name,
+        sourceAccountName: investmentExpense ? 'Inversión' : source!.name,
         destinationAccountName: destination?.name,
       );
     } catch (failure) {
@@ -174,7 +183,10 @@ class TreasuryOperationController extends ChangeNotifier {
       _markConfirmed(canonical.command.commandId);
       await _reload();
       operationNotice = canonical.command.kind == TreasuryOperationKind.expense
-          ? 'Gasto registrado. El saldo de la cuenta se actualizó.'
+          ? canonical.command.sourceAccountId ==
+                    TreasuryExpenseReasons.investmentSourceId
+                ? 'Gasto registrado. La inversión por recuperar se actualizó.'
+                : 'Gasto registrado. El saldo de la cuenta se actualizó.'
           : canonical.command.kind == TreasuryOperationKind.investmentRefund
           ? 'Devolución registrada. Se actualizaron la inversión pendiente y la cuenta de pago.'
           : 'Transferencia registrada. Los saldos de ambas cuentas se actualizaron.';

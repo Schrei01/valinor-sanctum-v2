@@ -357,6 +357,10 @@ ORDER BY document.occurred_at_utc,document.id,line.sequence''',
           note: op['note'] as String? ?? '',
         ),
     ];
+    final ownerExpenses = await txn.query('investment_expenses');
+    for (final expense in ownerExpenses) {
+      treasuryByDoc[expense['document_id'] as String] = expense;
+    }
     final expenses = <ReportExpense>[
       for (final expense in expenseGroups.values)
         ReportExpense(

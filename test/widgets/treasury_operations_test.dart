@@ -152,6 +152,35 @@ void main() {
     matching: find.byType(DropdownButtonFormField<String>),
   );
 
+  for (final width in [1120.0, 400.0]) {
+    testWidgets(
+      'owner expense preserves cash and updates investment at width $width',
+      (tester) async {
+        await open(tester, size: Size(width, 1050));
+        await tap(tester, find.byKey(const Key('treasury-register-expense')));
+        await choose(tester, 'treasury-operation-source', 'Inversión');
+        expect(
+          find.byKey(const Key('treasury-operation-balance')),
+          findsNothing,
+        );
+        await enter(tester, 'treasury-operation-amount', '1500');
+        await submit(tester);
+        expect(store.preparedCommands.single.sourceAccountId, 'investment');
+        expect(store.investmentMinor, 150000);
+        expect(balance(tester, 'cash'), 'COP 1.000,00');
+        expect(balance(tester, 'nequi'), 'COP 500,00');
+        expect(balance(tester, 'investment'), 'COP 1.500,00');
+        expect(
+          find.text(
+            'Gasto registrado. La inversión por recuperar se actualizó.',
+          ),
+          findsOneWidget,
+        );
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
   DropdownButton<String> dropdown(WidgetTester tester, Finder field) =>
       tester.widget<DropdownButton<String>>(
         find.descendant(
@@ -196,7 +225,11 @@ void main() {
         tester,
         find.byKey(const Key('treasury-operation-source')),
       );
-      expect(source.items!.map((item) => item.value), ['cash', 'nequi']);
+      expect(source.items!.map((item) => item.value), [
+        'investment',
+        'cash',
+        'nequi',
+      ]);
       expect(
         find.byKey(const Key('treasury-operation-destination')),
         findsNothing,
