@@ -689,6 +689,7 @@ Future<void> restoreReleasedV31ForFixture(DatabaseExecutor db) async {
 }
 
 Future<void> _restoreV31(DatabaseExecutor db) async {
+  await restoreReleasedV32ForFixture(db);
   final old = PurchaseCorrectionSchema.definitions(DatabaseSchema.through31);
   final current = PurchaseCorrectionSchema.definitions([
     DatabaseSchema.migration32Statements,
@@ -750,4 +751,18 @@ Future<void> _restoreV31(DatabaseExecutor db) async {
   }
   await db.delete('schema_migrations', where: 'version>=32');
   await db.execute('PRAGMA user_version=31');
+}
+
+/// Only empty synthetic additions are removed to exercise the released v32.
+Future<void> restoreReleasedV32ForFixture(DatabaseExecutor db) async {
+  for (final sql in DatabaseSchema.migration33Statements) {
+    final name = RegExp(r'^\s*CREATE TRIGGER (\w+)').firstMatch(sql)?.group(1);
+    if (name != null) await db.execute('DROP TRIGGER $name');
+  }
+  for (final name in ['investment_expenses', 'investment_expense_requests']) {
+    expect(await db.query(name), isEmpty);
+    await db.execute('DROP TABLE $name');
+  }
+  await db.delete('schema_migrations', where: 'version>=33');
+  await db.execute('PRAGMA user_version=32');
 }

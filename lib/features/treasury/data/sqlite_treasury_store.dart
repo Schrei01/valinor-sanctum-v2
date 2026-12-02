@@ -193,6 +193,23 @@ ORDER BY d.occurred_at_utc DESC,d.id,c.id,l.sequence,l.id
       JOIN business_documents d ON d.id=op.document_id AND d.status='posted'
       JOIN journal_entries e ON e.document_id=d.id AND e.status='posted' ''',
     );
+    final ownerExpenses = await txn.rawQuery(
+      "SELECT f.*,d.occurred_at_utc FROM investment_expenses f JOIN business_documents d ON d.id=f.document_id AND d.status='posted' JOIN journal_entries e ON e.document_id=d.id AND e.status='posted'",
+    );
+    movements.addAll(
+      ownerExpenses.map(
+        (r) => TreasuryMovement(
+          id: 'investment:expense:${r['document_id']}',
+          cashAccountId: InvestmentLedger.optionId,
+          accountName: 'Inversión por recuperar',
+          documentId: r['document_id'] as String,
+          occurredAtUtc: DateTime.parse(r['occurred_at_utc'] as String),
+          concept:
+              'Gasto: ${r['reason']}${r['note'] == null ? '' : ' · ${r['note']}'}',
+          amountMinor: r['amount_minor'] as int,
+        ),
+      ),
+    );
     final purchaseCorrections = await txn.rawQuery(
       '''
       SELECT c.document_id,c.amount_minor,d.occurred_at_utc FROM purchase_correction_components c

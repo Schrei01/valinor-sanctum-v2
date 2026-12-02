@@ -105,13 +105,7 @@ class _TreasuryOperationsPanelState extends State<TreasuryOperationsPanel> {
             children: [
               FilledButton.icon(
                 key: const Key('treasury-register-expense'),
-                onPressed:
-                    enabled &&
-                        accounts.any(
-                          (account) =>
-                              account.role == TreasuryAccountRole.cash ||
-                              account.role == TreasuryAccountRole.nequi,
-                        )
+                onPressed: enabled && controller.snapshot != null
                     ? () => _open(TreasuryOperationKind.expense)
                     : null,
                 icon: const Icon(Icons.payments_outlined),
@@ -343,6 +337,8 @@ class _OperationDialogState extends State<_OperationDialog> {
           destinations.any((account) => account.id == _destinationId)
           ? _destinationId
           : null;
+      final investmentExpense =
+          _expense && _sourceId == TreasuryExpenseReasons.investmentSourceId;
       final locked = controller.formLocked;
       return AlertDialog(
         title: Text(
@@ -363,7 +359,9 @@ class _OperationDialogState extends State<_OperationDialog> {
                 children: [
                   DropdownButtonFormField<String>(
                     key: const Key('treasury-operation-source'),
-                    initialValue: source?.id,
+                    initialValue: investmentExpense
+                        ? TreasuryExpenseReasons.investmentSourceId
+                        : source?.id,
                     isExpanded: true,
                     decoration: InputDecoration(
                       labelText: !_transfer
@@ -371,6 +369,11 @@ class _OperationDialogState extends State<_OperationDialog> {
                           : 'Cuenta de origen',
                     ),
                     items: [
+                      if (_expense)
+                        const DropdownMenuItem(
+                          value: TreasuryExpenseReasons.investmentSourceId,
+                          child: Text('Inversión'),
+                        ),
                       for (final account in sources)
                         DropdownMenuItem(
                           value: account.id,
@@ -383,14 +386,21 @@ class _OperationDialogState extends State<_OperationDialog> {
                             _sourceId = value;
                             if (_destinationId == value) _destinationId = null;
                           }),
-                    validator: (_) =>
-                        source == null ? 'Elige una cuenta.' : null,
+                    validator: (_) => source == null && !investmentExpense
+                        ? 'Elige una cuenta.'
+                        : null,
                   ),
                   if (source != null) ...[
                     const SizedBox(height: 8),
                     Text(
                       'Saldo disponible: ${inventoryMoney(source.balanceMinor, widget.profile)}',
                       key: const Key('treasury-operation-balance'),
+                    ),
+                  ],
+                  if (investmentExpense) ...[
+                    const SizedBox(height: 8),
+                    const Text(
+                      'Este gasto aumenta la inversión por recuperar.',
                     ),
                   ],
                   if (_refund) ...[

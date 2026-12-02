@@ -7,6 +7,7 @@ import '../../../core/infrastructure/database/app_database.dart';
 import '../../../core/infrastructure/database/schema.dart';
 import '../../../core/infrastructure/database/investment_ledger.dart';
 import 'sqlite_investment_refund_store.dart';
+import 'sqlite_investment_expense_store.dart';
 import '../../inventory/domain/inventory_store.dart';
 import '../../workspace/domain/business_profile.dart';
 import '../domain/treasury_operation_store.dart';
@@ -24,6 +25,9 @@ class SqliteTreasuryOperationStore implements TreasuryOperationStore {
   static const _expenseCode = 'TREASURY:EXPENSE';
   SqliteInvestmentRefundStore get _refunds =>
       SqliteInvestmentRefundStore(_database, synthetic: synthetic);
+
+  SqliteInvestmentExpenseStore get _investmentExpenses =>
+      SqliteInvestmentExpenseStore(_database, synthetic: synthetic);
 
   @override
   Future<void> ensureDefaults() async {
@@ -51,55 +55,68 @@ class SqliteTreasuryOperationStore implements TreasuryOperationStore {
   }
 
   @override
-  Future<TreasuryOperationSnapshot> load() =>
-      _database.database.transaction((txn) async {
-        await _profile(txn);
-        final accounts = await _accounts(txn);
-        final balances = await _balances(txn);
-        final pending = await txn.query(
-          'treasury_operation_requests',
-          where: "status IN ('prepared','rejected')",
-          orderBy: 'prepared_at_utc,command_id',
-        );
-        final refunds = await txn.query('investment_refund_requests');
-        final confirmed = await txn.rawQuery('''
+  Future<TreasuryOperationSnapshot> load() => _database.database.transaction((
+    txn,
+  ) async {
+    await _profile(txn);
+    final accounts = await _accounts(txn);
+    final balances = await _balances(txn);
+    final pending = await txn.query(
+      'treasury_operation_requests',
+      where: "status IN ('prepared','rejected')",
+      orderBy: 'prepared_at_utc,command_id',
+    );
+    final refunds = await txn.query('investment_refund_requests');
+    final investmentExpenses = await txn.query('investment_expense_requests');
+    final confirmed = await txn.rawQuery('''
 SELECT r.command_id FROM treasury_operation_requests r
 JOIN treasury_operations o ON o.request_id=r.command_id
 JOIN business_documents d ON d.id=o.document_id AND d.status='posted'
 JOIN journal_entries e ON e.document_id=d.id AND e.status='posted'
 WHERE r.status='confirmed'
 ''');
-        return TreasuryOperationSnapshot(
-          investmentMinor: await InvestmentLedger.balance(txn),
-          accounts: accounts
-              .map(
-                (row) => TreasuryAccount(
-                  id: row['id'] as String,
-                  name: row['name'] as String,
-                  role: row['treasury_role'] as TreasuryAccountRole,
-                  balanceMinor: treasuryCheckedMinor(
-                    balances[row['ledger_account_id']] ?? BigInt.zero,
-                    'Saldo de ${row['name']}',
-                  ),
-                ),
-              )
-              .toList(),
-          pendingOperations: [
-            ...pending.map(_prepared),
-            ...refunds
-                .where(
-                  (r) => r['status'] == 'prepared' || r['status'] == 'rejected',
-                )
-                .map(SqliteInvestmentRefundStore.prepared),
-          ],
-          confirmedCommandIds:
-              confirmed.map((r) => r['command_id'] as String).toSet()..addAll(
-                refunds
-                    .where((r) => r['status'] == 'confirmed')
-                    .map((r) => r['command_id'] as String),
+    return TreasuryOperationSnapshot(
+      investmentMinor: await InvestmentLedger.balance(txn),
+      accounts: accounts
+          .map(
+            (row) => TreasuryAccount(
+              id: row['id'] as String,
+              name: row['name'] as String,
+              role: row['treasury_role'] as TreasuryAccountRole,
+              balanceMinor: treasuryCheckedMinor(
+                balances[row['ledger_account_id']] ?? BigInt.zero,
+                'Saldo de ${row['name']}',
               ),
-        );
-      });
+            ),
+          )
+          .toList(),
+      pendingOperations: [
+        ...pending.map(_prepared),
+        ...investmentExpenses
+            .where(
+              (r) => r['status'] == 'prepared' || r['status'] == 'rejected',
+            )
+            .map(SqliteInvestmentExpenseStore.prepared),
+        ...refunds
+            .where(
+              (r) => r['status'] == 'prepared' || r['status'] == 'rejected',
+            )
+            .map(SqliteInvestmentRefundStore.prepared),
+      ],
+      confirmedCommandIds:
+          confirmed.map((r) => r['command_id'] as String).toSet()
+            ..addAll(
+              investmentExpenses
+                  .where((r) => r['status'] == 'confirmed')
+                  .map((r) => r['command_id'] as String),
+            )
+            ..addAll(
+              refunds
+                  .where((r) => r['status'] == 'confirmed')
+                  .map((r) => r['command_id'] as String),
+            ),
+    );
+  });
 
   @override
   Future<PreparedTreasuryOperation> prepare(
@@ -107,6 +124,10 @@ WHERE r.status='confirmed'
   ) async {
     if (command.kind == TreasuryOperationKind.investmentRefund) {
       return _refunds.prepare(command);
+    }
+    if (command.kind == TreasuryOperationKind.expense &&
+        command.sourceAccountId == InvestmentLedger.optionId) {
+      return _investmentExpenses.prepare(command);
     }
     final input = _input(command);
     return _database.database.transaction((txn) async {
@@ -167,6 +188,13 @@ WHERE r.status='confirmed'
 
   @override
   Future<TreasuryOperationResult> confirmPrepared(String commandId) async {
+    if ((await _database.database.query(
+      'investment_expense_requests',
+      where: 'command_id=?',
+      whereArgs: [commandId],
+    )).isNotEmpty) {
+      return _investmentExpenses.confirm(commandId);
+    }
     if ((await _database.database.query(
       'investment_refund_requests',
       where: 'command_id=?',
@@ -346,6 +374,13 @@ WHERE r.status='confirmed'
 
   @override
   Future<void> discardRejected(String commandId) async {
+    if ((await _database.database.query(
+      'investment_expense_requests',
+      where: 'command_id=?',
+      whereArgs: [commandId],
+    )).isNotEmpty) {
+      return _investmentExpenses.discard(commandId);
+    }
     if ((await _database.database.query(
       'investment_refund_requests',
       where: 'command_id=?',
