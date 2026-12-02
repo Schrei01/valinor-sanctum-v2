@@ -15,8 +15,8 @@ El costo fijo de Eventos financiado por Inversión se suma al saldo pendiente de
 Nequi. Los premios consumidos no duplican la inversión. **Ver historial** reúne
 los movimientos anteriores y actuales sin un bloque adicional. Abre **Iniciar
 Valinor Sanctum.cmd**; usa la base de desarrollo existente, con respaldo al migrar
-al esquema 33. Producción 1.16.0 usa Documentos y el esquema 33.
-[Gastos desde Inversión en Producción](docs/123-produccion-1160.md).
+al esquema 33. Producción 1.17.0 usa Documentos y el esquema 33.
+[Teclado en Producción 1.17.0](docs/125-produccion-1170.md).
 [Funcionamiento de inversión](docs/68-inversion-por-recuperar.md). Tesorería ya no muestra Pagos a proveedores; las devoluciones de inversión usan Registrar devolución. [Ajuste 0.32.1](docs/69-tesoreria-sin-proveedores.md).
 
 Se conserva la última versión de cada edición. Publicar Producción mantiene la
@@ -50,7 +50,7 @@ En **Eventos**, **Pagar costo fijo desde** permite elegir **Inversión** además
 
 La **forma de pago** se elige junto al total y aplica a toda la cuenta. **Dividir cuenta** reparte el total entre Efectivo, Transferencia y Deudas, usando la persona del encabezado. Al guardar bloquea el selector con **Pago dividido**. **Editar división** revisa los importes; **Volver a pago único** limpia el reparto y pide elegir un medio. Si cambia el consumo, hay que revisar la división antes de registrar, incluso tras reabrir. Reportes e historial conservan los importes por medio y los productos se entregan una sola vez. [Pago por cuenta 0.30.0](docs/64-pago-por-cuenta.md).
 
-Ambas ediciones conservan sus datos en ubicaciones distintas. Desarrollo portable0.59.0 mantiene su base independiente. Producción1.16.0 actualiza Documentos a v33 con respaldo previo y conserva los ingresos pendientes. Los ejecutables anteriores no pueden abrir bases de versiones más nuevas. El original permanece solo lectura y no comparte base con esta app.
+Ambas ediciones conservan sus datos en ubicaciones distintas. Desarrollo portable0.59.0 mantiene su base independiente. Producción1.17.0 usa Documentos y conserva el esquema33 y los ingresos pendientes; las bases anteriores se migran con respaldo previo. Los ejecutables anteriores no pueden abrir bases de versiones más nuevas. El original permanece solo lectura y no comparte base con esta app.
 
 Si aparece `database v10 is newer than supported v9` u otro aviso de base más nueva, se ha abierto un bundle antiguo. Cierra esa ventana y abre el acceso de la edición correspondiente: Producción instalada o Desarrollo desde la raíz. No borres ni reinicies la base para resolver un ejecutable antiguo.
 

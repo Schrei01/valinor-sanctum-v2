@@ -1,0 +1,11 @@
+# Producción 1.17.0
+
+Publica Desarrollo **0.59.0** con [teclado en Ventas y Catálogo](124-atajos-ventas-catalogo.md). Las flechas resaltan y mantienen visible la sugerencia de Producto; Enter elige esa opción o la primera coincidencia sin flechas. **Ctrl+J**, solo en Cantidad de Ventas, agrega una línea a la misma cuenta y enfoca su Producto. Las cuentas nuevas, incluida la automática, enfocan Producto. Las correcciones de Catálogo enfocan su primer campo; Enter desde Cambio de unidades reutiliza Aplicar ajuste. Los bloqueos, validación e idempotencia se conservan.
+
+Compilación **1.17.0+106**, `SANCTUM_ENV=installed`, esquema **33** sin migración nueva. Usa `%USERPROFILE%\Documents\sanctum2.sqlite3` y `legacy-treasury.json`. Una base que ya está en33 conserva sus hechos y esquema; una base anterior aplica las migraciones pendientes con respaldo automático verificado. El instalador no reemplaza la base con la de Desarrollo. Sin base, inicia Valinor/COP/0 decimales.
+
+Instalador: `dist/Valinor-Sanctum-1.17.0-Produccion-Instalar.exe`. No incluye bases ni historial privados. El propietario guarda lo pendiente, cierra Producción y ejecuta el instalador cuando corresponda. Esta preparación no instala sobre su operación ni abre su BD con escritura.
+
+Se conserva Desarrollo **0.59.0+105**, portable, datos, selector y ventanas. Candidato y final se ensayan por separado en rutas privadas de `tmp/release-1170`: instalación, arranque vacío, apertura del snapshot de Documentos obtenido en lectura con preservación de filas y respaldo si hay migración, rechazo de actualización en uso, reinstalación, reapertura y desinstalación conservando BD/JSON. Se verifican integridad, claves foráneas, archivos del paquete y preservación de Desarrollo e instalación operativa.
+
+La solicitud acepta el incremento y autoriza integrar el PR24 consolidado después del CI completo aprobado del HEAD actualizado. La entrega final se reconstruye desde main integrado, verificando que todo su árbol coincide con el aprobado. La comprobación automática adicional del push a main se informa según su estado efectivo. Etiquetas inmutables `prod-1.17.0` y `dev-0.59.0`; resultados y hashes finales en el PR y la evidencia privada. Retirar las distribuciones anteriores de Producción solo tras verificar la entrega final, conservando la última de Desarrollo.
