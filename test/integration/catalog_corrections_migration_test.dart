@@ -16,7 +16,6 @@ import 'package:valinor_sanctum_2/features/treasury/data/sqlite_treasury_opening
 import 'package:valinor_sanctum_2/features/treasury/domain/treasury_opening.dart';
 import 'package:valinor_sanctum_2/features/treasury/data/sqlite_treasury_operation_store.dart';
 import 'package:valinor_sanctum_2/features/treasury/domain/treasury_operation_store.dart';
-import 'package:valinor_sanctum_2/features/treasury/domain/treasury_store.dart';
 import '../support/released_v15_fixture.dart' show restoreReleasedV26ForFixture;
 
 void main() {
@@ -77,9 +76,15 @@ void main() {
         );
         final money = SqliteTreasuryOperationStore(app, synthetic: true);
         await money.ensureDefaults();
-        final source = (await money.load()).accounts
-            .singleWhere((a) => a.role == TreasuryAccountRole.cash)
-            .id;
+        // Read the released v26 fixture directly; current dashboard loading
+        // additionally projects financing facts introduced in later schemas.
+        final source =
+            (await db.query(
+                  'quick_payment_options',
+                  where: 'id=?',
+                  whereArgs: ['quick-default:EFECTIVO'],
+                )).single['cash_account_id']
+                as String;
         await money.prepare(
           TreasuryOperationCommand(
             commandId: 'old-services',
