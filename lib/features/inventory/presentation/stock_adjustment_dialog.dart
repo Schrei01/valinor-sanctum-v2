@@ -19,6 +19,9 @@ class StockAdjustmentDialog extends StatefulWidget {
 
 class _StockAdjustmentDialogState extends State<StockAdjustmentDialog> {
   final _quantity = TextEditingController(), _reason = TextEditingController();
+  final _quantityFocus = FocusNode();
+  // Owned by Autocomplete; retained only to focus its field after loading.
+  FocusNode? _productFocus;
   String? _productId, _error;
   StockAdjustmentCommand? _pending;
   bool _busy = true;
@@ -65,6 +68,7 @@ class _StockAdjustmentDialogState extends State<StockAdjustmentDialog> {
         }
         _busy = false;
       });
+      _focusProductWhenReady();
     } catch (_) {
       if (mounted) {
         setState(() {
@@ -80,7 +84,20 @@ class _StockAdjustmentDialogState extends State<StockAdjustmentDialog> {
   void dispose() {
     _quantity.dispose();
     _reason.dispose();
+    _quantityFocus.dispose();
     super.dispose();
+  }
+
+  void _focusProductWhenReady() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted &&
+          _loaded &&
+          !_busy &&
+          _pending == null &&
+          ModalRoute.of(context)?.isCurrent != false) {
+        _productFocus?.requestFocus();
+      }
+    });
   }
 
   Future<void> _submit() async {
@@ -198,27 +215,36 @@ class _StockAdjustmentDialogState extends State<StockAdjustmentDialog> {
                               ) ??
                               false),
                     ),
-                    onSelected: (p) => setState(() {
-                      _productId = p.id;
-                      _error = null;
-                    }),
-                    fieldViewBuilder: (context, text, focus, submit) =>
-                        TextField(
-                          key: const Key('stock-adjustment-product'),
-                          controller: text,
-                          focusNode: focus,
-                          enabled: !locked,
-                          decoration: const InputDecoration(
-                            labelText: 'Producto',
-                            hintText: 'Buscar por nombre o SKU',
-                          ),
-                          onChanged: (value) {
-                            if (value != _selected?.name) {
-                              setState(() => _productId = null);
-                            }
-                          },
-                          onSubmitted: (_) => submit(),
+                    onSelected: (p) {
+                      setState(() {
+                        _productId = p.id;
+                        _error = null;
+                      });
+                      _quantityFocus.requestFocus();
+                      _quantity.selection = TextSelection(
+                        baseOffset: 0,
+                        extentOffset: _quantity.text.length,
+                      );
+                    },
+                    fieldViewBuilder: (context, text, focus, submit) {
+                      _productFocus = focus;
+                      return TextField(
+                        key: const Key('stock-adjustment-product'),
+                        controller: text,
+                        focusNode: focus,
+                        enabled: !locked,
+                        decoration: const InputDecoration(
+                          labelText: 'Producto',
+                          hintText: 'Buscar por nombre o SKU',
                         ),
+                        onChanged: (value) {
+                          if (value != _selected?.name) {
+                            setState(() => _productId = null);
+                          }
+                        },
+                        onSubmitted: (_) => submit(),
+                      );
+                    },
                   ),
                 const SizedBox(height: 16),
                 if (_selected != null)
@@ -229,6 +255,7 @@ class _StockAdjustmentDialogState extends State<StockAdjustmentDialog> {
                 TextField(
                   key: const Key('stock-adjustment-quantity'),
                   controller: _quantity,
+                  focusNode: _quantityFocus,
                   enabled: !locked,
                   keyboardType: const TextInputType.numberWithOptions(
                     signed: true,
@@ -238,6 +265,9 @@ class _StockAdjustmentDialogState extends State<StockAdjustmentDialog> {
                     labelText: 'Cambio de unidades (+ / −)',
                   ),
                   onChanged: (_) => setState(() => _error = null),
+                  textInputAction: TextInputAction.done,
+                  onEditingComplete: () {},
+                  onSubmitted: locked ? null : (_) => _submit(),
                 ),
                 if (_selected != null &&
                     units != null &&

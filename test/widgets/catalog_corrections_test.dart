@@ -145,8 +145,24 @@ void main() {
     await t.pumpAndSettle();
     expect(find.text('Corregir catálogo'), findsOneWidget);
     await tap(t, find.byKey(Key('catalog-correction-$kind')));
+    expect(
+      t
+          .widget<TextField>(
+            find.byKey(const Key('catalog-correction-product')),
+          )
+          .focusNode!
+          .hasFocus,
+      isTrue,
+    );
     await enter(t, 'catalog-correction-product', name);
     await tap(t, find.text(name).last);
+    final firstField = kind == 'price'
+        ? 'catalog-correction-price'
+        : 'catalog-correction-name';
+    expect(
+      t.widget<TextField>(find.byKey(Key(firstField))).focusNode!.hasFocus,
+      isTrue,
+    );
   }
 
   Future<void> capture(WidgetTester t, String label, double width) async {
