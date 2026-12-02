@@ -102,7 +102,11 @@ void main() {
           commandId: 'free-stock',
           supplierId: 'supplier',
           occurredAtUtc: now.subtract(const Duration(minutes: 1)),
-          dueDate: '2026-12-01',
+          // Keep the fixture valid after December 1 as its receipt uses now.
+          dueDate: now
+              .subtract(const Duration(hours: 5, minutes: 1))
+              .toIso8601String()
+              .substring(0, 10),
           lines: const [
             ReceiptLineInput(productId: 'free', quantity: 1, totalCostMinor: 1),
           ],
