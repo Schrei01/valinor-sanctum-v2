@@ -790,6 +790,7 @@ class _QuickAccountCardState extends State<_QuickAccountCard> {
 /// shows that same selection and keeps it visible as arrows move through it.
 class _QuickProductOptions extends StatefulWidget {
   const _QuickProductOptions({
+    super.key,
     required this.lineId,
     required this.rows,
     required this.highlightedProductId,
@@ -906,6 +907,7 @@ class _QuickLineEditorState extends State<_QuickLineEditor> {
     text: GroupedNumberFormatter.format(widget.line.quantityText),
   );
   final _productFocus = FocusNode();
+  final _productOptionsKey = GlobalKey<_QuickProductOptionsState>();
   final _quantityFocus = FocusNode();
   late final _value = TextEditingController(
     text: _soldValue(widget.line.unitPriceMinor),
@@ -1040,6 +1042,30 @@ class _QuickLineEditorState extends State<_QuickLineEditor> {
       .replaceAll('é', 'e')
       .replaceAll(RegExp(r'[^a-z0-9]'), '');
 
+  KeyEventResult _selectFirstProductOnTab(FocusNode node, KeyEvent event) {
+    final keyboard = HardwareKeyboard.instance;
+    if (event is! KeyDownEvent ||
+        event.logicalKey != LogicalKeyboardKey.tab ||
+        keyboard.isShiftPressed ||
+        keyboard.isControlPressed ||
+        keyboard.isAltPressed ||
+        keyboard.isMetaPressed ||
+        !_productFocus.hasFocus ||
+        widget.locked) {
+      return KeyEventResult.ignored;
+    }
+    final options = _productOptionsKey.currentWidget;
+    if (options is! _QuickProductOptions || options.rows.isEmpty) {
+      return KeyEventResult.ignored;
+    }
+    final selected = _productFor(widget.line.productId);
+    if (selected != null && _product.text == selected.name) {
+      return KeyEventResult.ignored;
+    }
+    options.onSelected(options.rows.first);
+    return KeyEventResult.handled;
+  }
+
   @override
   Widget build(BuildContext context) {
     final line = widget.line;
@@ -1069,25 +1095,30 @@ class _QuickLineEditorState extends State<_QuickLineEditor> {
         );
       },
       onSelected: _selected,
-      fieldViewBuilder: (context, textController, focusNode, submit) => TextField(
-        key: ValueKey('quick-product-${line.id}'),
-        controller: textController,
-        focusNode: focusNode,
-        enabled: !widget.locked,
-        decoration: InputDecoration(
-          labelText: 'Producto',
-          hintText: 'Busca por nombre o código',
-          isDense: true,
-          helperText: selected == null
-              ? 'Selecciona un producto'
-              : selected.isVariablePrice
-              ? 'Valor variable · Sin inventario'
-              : 'Precio ${inventoryMoney(line.unitPriceMinor ?? 0, widget.profile)} · ${selected.isUnlimited ? 'Disponibilidad ilimitada' : 'Stock ${GroupedNumberFormatter.format('$stock')}'}',
+      fieldViewBuilder: (context, textController, focusNode, submit) => Focus(
+        canRequestFocus: false,
+        skipTraversal: true,
+        onKeyEvent: _selectFirstProductOnTab,
+        child: TextField(
+          key: ValueKey('quick-product-${line.id}'),
+          controller: textController,
+          focusNode: focusNode,
+          enabled: !widget.locked,
+          decoration: InputDecoration(
+            labelText: 'Producto',
+            hintText: 'Busca por nombre o código',
+            isDense: true,
+            helperText: selected == null
+                ? 'Selecciona un producto'
+                : selected.isVariablePrice
+                ? 'Valor variable · Sin inventario'
+                : 'Precio ${inventoryMoney(line.unitPriceMinor ?? 0, widget.profile)} · ${selected.isUnlimited ? 'Disponibilidad ilimitada' : 'Stock ${GroupedNumberFormatter.format('$stock')}'}',
+          ),
+          onChanged: _productChanged,
+          textInputAction: TextInputAction.done,
+          onEditingComplete: () {},
+          onSubmitted: (_) => submit(),
         ),
-        onChanged: _productChanged,
-        textInputAction: TextInputAction.done,
-        onEditingComplete: () {},
-        onSubmitted: (_) => submit(),
       ),
       optionsViewBuilder: (context, select, options) {
         final available = {
@@ -1109,6 +1140,7 @@ class _QuickLineEditorState extends State<_QuickLineEditor> {
                 maxWidth: MediaQuery.sizeOf(context).width < 500 ? 285 : 420,
               ),
               child: _QuickProductOptions(
+                key: _productOptionsKey,
                 lineId: line.id,
                 rows: rows,
                 highlightedProductId: options

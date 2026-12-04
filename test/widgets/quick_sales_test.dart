@@ -225,6 +225,126 @@ void main() {
     expect(controller.accounts.single.lines.single.productId, 'water');
   });
 
+  testWidgets(
+    'Tab selects the first result and focuses quantity without selling',
+    (tester) async {
+      await open(tester);
+      await tap(tester, find.byKey(const Key('quick-new-account')));
+      await enter(tester, keyed('quick-product-'), 'sint');
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pumpAndSettle();
+      final line = controller.accounts.single.lines.single;
+      expect(line.productId, 'water');
+      expect(line.unitPriceMinor, 300000);
+      expect(focused(tester, 'quick-quantity-${line.id}'), isTrue);
+      expect(
+        tester.widget<TextField>(keyed('quick-product-')).controller!.text,
+        'Agua sintética',
+      );
+      expect(store.preparedIds, isEmpty);
+      expect(store.confirmedIds, isEmpty);
+      expect(store.stock.first.quantity, 20);
+    },
+  );
+
+  testWidgets('Tab chooses the first result even after highlighting another', (
+    tester,
+  ) async {
+    await open(tester);
+    await tap(tester, find.byKey(const Key('quick-new-account')));
+    await enter(tester, keyed('quick-product-'), 'sint');
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<ListTile>(find.widgetWithText(ListTile, 'Snack sintético'))
+          .selected,
+      isTrue,
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pumpAndSettle();
+    expect(controller.accounts.single.lines.single.productId, 'water');
+  });
+
+  testWidgets('Tab selects a variable-price item and focuses its sold value', (
+    tester,
+  ) async {
+    store.products.add(
+      const CatalogProduct(
+        id: 'bulk',
+        name: 'Bulk Magic',
+        listPriceMinor: 0,
+        isVariablePrice: true,
+      ),
+    );
+    await open(tester);
+    await tap(tester, find.byKey(const Key('quick-new-account')));
+    await enter(tester, keyed('quick-product-'), 'Bulk');
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pumpAndSettle();
+    final line = controller.accounts.single.lines.single;
+    expect(line.productId, 'bulk');
+    expect(line.unitPriceMinor, isNull);
+    expect(focused(tester, 'quick-bulk-value-${line.id}'), isTrue);
+  });
+
+  testWidgets(
+    'Tab without matches and Shift+Tab preserve ordinary navigation',
+    (tester) async {
+      await open(tester);
+      await tap(tester, find.byKey(const Key('quick-new-account')));
+      await enter(tester, keyed('quick-product-'), 'Sin coincidencias');
+      final id = controller.accounts.single.lines.single.id;
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pumpAndSettle();
+      expect(controller.accounts.single.lines.single.productId, isNull);
+      expect(focused(tester, 'quick-quantity-$id'), isTrue);
+      await enter(tester, keyed('quick-product-'), 'sint');
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.pumpAndSettle();
+      expect(controller.accounts.single.lines.single.productId, isNull);
+      expect(focused(tester, 'quick-product-$id'), isFalse);
+      expect(focused(tester, 'quick-quantity-$id'), isFalse);
+    },
+  );
+
+  testWidgets('Tab after dismissing results does not select a product', (
+    tester,
+  ) async {
+    await open(tester);
+    await tap(tester, find.byKey(const Key('quick-new-account')));
+    await enter(tester, keyed('quick-product-'), 'sint');
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pumpAndSettle();
+    final line = controller.accounts.single.lines.single;
+    expect(line.productId, isNull);
+    expect(focused(tester, 'quick-quantity-${line.id}'), isTrue);
+  });
+
+  testWidgets(
+    'Tab from an already selected product preserves the line and advances',
+    (tester) async {
+      await open(tester);
+      await tap(tester, find.byKey(const Key('quick-new-account')));
+      await enter(tester, keyed('quick-product-'), 'sint');
+      await tap(tester, find.text('Snack sintético').last);
+      final before = controller.accounts.single.lines.single;
+      expect(before.productId, 'snack');
+      await tap(tester, keyed('quick-product-'));
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pumpAndSettle();
+      expect(
+        identical(controller.accounts.single.lines.single, before),
+        isTrue,
+      );
+      expect(focused(tester, 'quick-quantity-${before.id}'), isTrue);
+    },
+  );
+
   testWidgets('arrow navigation scrolls the highlighted product into view', (
     tester,
   ) async {
