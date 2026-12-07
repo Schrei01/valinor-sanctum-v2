@@ -10,6 +10,7 @@ class _PurchaseProductForm extends StatefulWidget {
     required this.locked,
     required this.categoryId,
     required this.onChanged,
+    required this.onAddProduct,
     required this.onCategorySelected,
     this.initial,
   });
@@ -19,6 +20,7 @@ class _PurchaseProductForm extends StatefulWidget {
   final BusinessProfile profile;
   final String? categoryId;
   final VoidCallback onChanged;
+  final VoidCallback onAddProduct;
   final ValueChanged<String> onCategorySelected;
   final StockIntakeCommand? initial;
   @override
@@ -34,6 +36,9 @@ class _PurchaseProductFormState extends State<_PurchaseProductForm> {
       _pvp = TextEditingController();
   final _quantity = TextEditingController(text: '1');
   final _productFocus = FocusNode(), _supplierFocus = FocusNode();
+  final _quantityFocus = FocusNode(),
+      _costFocus = FocusNode(),
+      _pvpFocus = FocusNode();
   CatalogProduct? _existing;
   String? _supplierId;
   bool _pvpManual = false;
@@ -63,8 +68,31 @@ class _PurchaseProductFormState extends State<_PurchaseProductForm> {
     }
     _productFocus.dispose();
     _supplierFocus.dispose();
+    _quantityFocus.dispose();
+    _costFocus.dispose();
+    _pvpFocus.dispose();
     super.dispose();
   }
+
+  void focusProduct() {
+    if (!mounted || widget.locked) return;
+    Scrollable.ensureVisible(context, alignment: 0.2);
+    _productFocus.requestFocus();
+  }
+
+  Widget _addProductShortcut(FocusNode focus, Widget child) =>
+      CallbackShortcuts(
+        bindings: {
+          const SingleActivator(
+            LogicalKeyboardKey.keyJ,
+            control: true,
+            includeRepeats: false,
+          ): () {
+            if (focus.hasFocus && !widget.locked) widget.onAddProduct();
+          },
+        },
+        child: child,
+      );
 
   int? get enteredCost => _total?.toInt();
   bool get hasContent =>
@@ -131,46 +159,59 @@ class _PurchaseProductFormState extends State<_PurchaseProductForm> {
           ]),
           const SizedBox(height: 16),
           _fields([
-            TextFormField(
-              key: _key('intake-quantity'),
-              controller: _quantity,
-              inputFormatters: [
-                const GroupedNumberFormatter(integerOnly: true),
-              ],
-              enabled: !locked,
-              keyboardType: TextInputType.number,
-              decoration: const InputDecoration(labelText: 'Unidades'),
-              validator: _quantityError,
-              onChanged: (_) {
-                setState(_suggest);
-                widget.onChanged();
-              },
-            ),
-            TextFormField(
-              key: _key('intake-cost'),
-              controller: _cost,
-              inputFormatters: [const GroupedNumberFormatter()],
-              enabled: !locked,
-              decoration: InputDecoration(
-                labelText:
-                    'Costo total de las unidades (${widget.profile.currencyCode})',
+            _addProductShortcut(
+              _quantityFocus,
+              TextFormField(
+                key: _key('intake-quantity'),
+                focusNode: _quantityFocus,
+                controller: _quantity,
+                inputFormatters: [
+                  const GroupedNumberFormatter(integerOnly: true),
+                ],
+                enabled: !locked,
+                keyboardType: TextInputType.number,
+                decoration: const InputDecoration(labelText: 'Unidades'),
+                validator: _quantityError,
+                onChanged: (_) {
+                  setState(_suggest);
+                  widget.onChanged();
+                },
               ),
-              validator: _positiveAmountError,
-              onChanged: (_) {
-                setState(_suggest);
-                widget.onChanged();
-              },
             ),
-            TextFormField(
-              key: _key('intake-pvp'),
-              controller: _pvp,
-              inputFormatters: [const GroupedNumberFormatter()],
-              enabled: !locked,
-              decoration: InputDecoration(
-                labelText: 'PVP unitario (${widget.profile.currencyCode})',
+            _addProductShortcut(
+              _costFocus,
+              TextFormField(
+                key: _key('intake-cost'),
+                focusNode: _costFocus,
+                controller: _cost,
+                inputFormatters: [const GroupedNumberFormatter()],
+                enabled: !locked,
+                decoration: InputDecoration(
+                  labelText:
+                      'Costo total de las unidades (${widget.profile.currencyCode})',
+                ),
+                validator: _positiveAmountError,
+                onChanged: (_) {
+                  setState(_suggest);
+                  widget.onChanged();
+                },
               ),
-              validator: (value) => inventoryAmountError(value, widget.profile),
-              onChanged: (_) => setState(() => _pvpManual = true),
+            ),
+            _addProductShortcut(
+              _pvpFocus,
+              TextFormField(
+                key: _key('intake-pvp'),
+                focusNode: _pvpFocus,
+                controller: _pvp,
+                inputFormatters: [const GroupedNumberFormatter()],
+                enabled: !locked,
+                decoration: InputDecoration(
+                  labelText: 'PVP unitario (${widget.profile.currencyCode})',
+                ),
+                validator: (value) =>
+                    inventoryAmountError(value, widget.profile),
+                onChanged: (_) => setState(() => _pvpManual = true),
+              ),
             ),
           ]),
           const SizedBox(height: 8),
@@ -292,6 +333,7 @@ class _PurchaseProductFormState extends State<_PurchaseProductForm> {
         focusNode: _productFocus,
         displayStringForOption: (item) => item.name,
         optionsBuilder: (text) {
+          if (locked) return const Iterable<CatalogProduct>.empty();
           final query = text.text.trim().toLowerCase();
           return query.isEmpty
               ? const Iterable<CatalogProduct>.empty()
@@ -310,20 +352,28 @@ class _PurchaseProductFormState extends State<_PurchaseProductForm> {
                     )
                     .take(8);
         },
-        onSelected: (product) => setState(() {
-          _existing = product;
-          if (widget.categoryId == null && product.categoryId != null) {
-            widget.onCategorySelected(product.categoryId!);
-          }
-          _sku.text = product.sku ?? '';
-          _pvp.text = _amount(product.listPriceMinor);
-          _pvpManual = true;
-          final defaults = data.productDefaults[product.id];
-          _cost.clear();
-          _supplier.text = defaults?.supplierName ?? '';
-          _supplierId = defaults?.supplierId;
-          widget.onChanged();
-        }),
+        onSelected: (product) {
+          if (widget.locked) return;
+          setState(() {
+            _existing = product;
+            if (widget.categoryId == null && product.categoryId != null) {
+              widget.onCategorySelected(product.categoryId!);
+            }
+            _sku.text = product.sku ?? '';
+            _pvp.text = _amount(product.listPriceMinor);
+            _pvpManual = true;
+            final defaults = data.productDefaults[product.id];
+            _cost.clear();
+            _supplier.text = defaults?.supplierName ?? '';
+            _supplierId = defaults?.supplierId;
+            widget.onChanged();
+          });
+          _quantityFocus.requestFocus();
+          _quantity.selection = TextSelection(
+            baseOffset: 0,
+            extentOffset: _quantity.text.length,
+          );
+        },
         fieldViewBuilder: (context, controller, focus, submit) => TextFormField(
           key: _key('intake-name'),
           controller: controller,
@@ -337,6 +387,8 @@ class _PurchaseProductFormState extends State<_PurchaseProductForm> {
           validator: (value) => isDayPassName(value ?? '')
               ? 'Pasadía es un servicio ilimitado; se vende desde Ventas.'
               : inventoryNameError(value),
+          textInputAction: TextInputAction.done,
+          onEditingComplete: () {},
           onFieldSubmitted: (_) => submit(),
           onChanged: (value) {
             if (_existing != null && value != _existing!.name) {
@@ -353,15 +405,26 @@ class _PurchaseProductFormState extends State<_PurchaseProductForm> {
             }
           },
         ),
-        optionsViewBuilder: (context, selected, options) => _suggestions([
-          for (final product in options)
-            ListTile(
-              dense: true,
-              title: Text(product.name),
-              subtitle: product.sku == null ? null : Text(product.sku!),
-              onTap: () => selected(product),
+        optionsViewBuilder: (context, selected, options) => Align(
+          alignment: Alignment.topLeft,
+          child: Material(
+            elevation: 4,
+            borderRadius: BorderRadius.circular(8),
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                maxWidth: MediaQuery.sizeOf(context).width < 580 ? 285 : 520,
+                maxHeight: 280,
+              ),
+              child: _PurchaseProductOptions(
+                products: options.toList(),
+                highlightedId: options
+                    .elementAtOrNull(AutocompleteHighlightedOption.of(context))
+                    ?.id,
+                onSelected: selected,
+              ),
             ),
-        ]),
+          ),
+        ),
       );
 
   Widget _supplierField(StockIntakeSnapshot data, bool locked) =>
@@ -452,4 +515,81 @@ class _PurchaseProductFormState extends State<_PurchaseProductForm> {
         ? 'Escribe una cantidad entera positiva.'
         : null;
   }
+}
+
+class _PurchaseProductOptions extends StatefulWidget {
+  const _PurchaseProductOptions({
+    required this.products,
+    required this.highlightedId,
+    required this.onSelected,
+  });
+  final List<CatalogProduct> products;
+  final String? highlightedId;
+  final ValueChanged<CatalogProduct> onSelected;
+  @override
+  State<_PurchaseProductOptions> createState() =>
+      _PurchaseProductOptionsState();
+}
+
+class _PurchaseProductOptionsState extends State<_PurchaseProductOptions> {
+  final _scroll = ScrollController();
+  final _keys = <String, GlobalKey>{};
+  @override
+  void initState() {
+    super.initState();
+    _revealHighlighted();
+  }
+
+  @override
+  void didUpdateWidget(covariant _PurchaseProductOptions oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.highlightedId != oldWidget.highlightedId) {
+      _revealHighlighted();
+    }
+  }
+
+  void _revealHighlighted() {
+    final id = widget.highlightedId;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || widget.highlightedId != id || !_scroll.hasClients) {
+        return;
+      }
+      final target = _keys[id]?.currentContext;
+      if (target != null) {
+        Scrollable.ensureVisible(target, alignment: 0.5);
+      } else {
+        _scroll.jumpTo(
+          widget.products.indexWhere((p) => p.id == id) == 0
+              ? 0
+              : _scroll.position.maxScrollExtent,
+        );
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => ListView.builder(
+    controller: _scroll,
+    padding: EdgeInsets.zero,
+    shrinkWrap: true,
+    itemCount: widget.products.length,
+    itemBuilder: (context, index) {
+      final product = widget.products[index];
+      return ListTile(
+        key: _keys.putIfAbsent(product.id, GlobalKey.new),
+        dense: true,
+        selected: product.id == widget.highlightedId,
+        selectedTileColor: Theme.of(context).colorScheme.secondaryContainer,
+        title: Text(product.name),
+        subtitle: product.sku == null ? null : Text(product.sku!),
+        onTap: () => widget.onSelected(product),
+      );
+    },
+  );
 }

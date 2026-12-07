@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../../../core/domain/money.dart';
 import '../../../core/presentation/grouped_number_formatter.dart';
 import '../../../core/presentation/financial_total.dart';
@@ -160,6 +161,27 @@ class _PurchasesPageState extends State<PurchasesPage> {
             : '';
       }
       _formError = null;
+    });
+  }
+
+  void _addProduct() {
+    if (!mounted ||
+        widget.controller.formLocked ||
+        widget.controller.snapshot == null ||
+        _confirmationOpen ||
+        _lines.length >= 100) {
+      return;
+    }
+    final line = _PurchaseFormLine();
+    setState(() => _lines.add(line));
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted &&
+          !widget.controller.formLocked &&
+          !_confirmationOpen &&
+          _lines.contains(line) &&
+          ModalRoute.of(context)?.isCurrent != false) {
+        line.key.currentState?.focusProduct();
+      }
     });
   }
 
@@ -414,6 +436,7 @@ class _PurchasesPageState extends State<PurchasesPage> {
                         locked: locked,
                         categoryId: _categoryId,
                         onChanged: _lineChanged,
+                        onAddProduct: _addProduct,
                         onCategorySelected: (category) => setState(() {
                           _categoryId = category;
                           _version++;
@@ -427,9 +450,7 @@ class _PurchasesPageState extends State<PurchasesPage> {
             const SizedBox(height: 12),
             OutlinedButton.icon(
               key: const Key('intake-add-product'),
-              onPressed: locked || _lines.length >= 100
-                  ? null
-                  : () => setState(() => _lines.add(_PurchaseFormLine())),
+              onPressed: locked || _lines.length >= 100 ? null : _addProduct,
               icon: const Icon(Icons.add),
               label: const Text('Agregar producto'),
             ),

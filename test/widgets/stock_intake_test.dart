@@ -129,6 +129,29 @@ void main() {
 
   String value(WidgetTester tester, String key) =>
       tester.widget<TextFormField>(find.byKey(Key(key))).controller!.text;
+
+  bool focused(WidgetTester tester, Finder field) => tester
+      .widget<EditableText>(
+        find.descendant(of: field, matching: find.byType(EditableText)),
+      )
+      .focusNode
+      .hasFocus;
+
+  Future<void> addShortcut(WidgetTester tester) async {
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyJ);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pumpAndSettle();
+  }
+
+  void expectNoPurchaseWrites() {
+    expect(store.batchCommands, isEmpty);
+    expect(store.preparedCommands, isEmpty);
+    expect(store.batchEntries, isEmpty);
+    expect(store.entries, isEmpty);
+    expect(store.confirmedIds, isEmpty);
+  }
+
   Future<void> fill(WidgetTester tester) async {
     await enter(tester, 'intake-name', 'Agua sintética');
     await enter(tester, 'intake-sku', 'SYN-AGUA');
@@ -166,6 +189,348 @@ void main() {
       image.dispose();
     });
   }
+
+  testWidgets(
+    'product arrows visibly highlight the option and Enter restores its own defaults',
+    (tester) async {
+      store.products.addAll([
+        const CatalogProduct(
+          id: 'water',
+          name: 'Agua sintética',
+          sku: 'WATER',
+          categoryId: 'food',
+          listPriceMinor: 250000,
+        ),
+        const CatalogProduct(
+          id: 'snack',
+          name: 'Snack sintético',
+          sku: 'SNACK',
+          categoryId: 'food',
+          listPriceMinor: 180000,
+        ),
+      ]);
+      store.stock.add(
+        const StockPosition(
+          productId: 'snack',
+          quantity: 7,
+          totalCostMinor: 700000,
+        ),
+      );
+      store.productDefaults['snack'] = const ProductIntakeDefaults(
+        supplierId: 'supplier',
+        supplierName: 'Proveedor del snack',
+        unitPurchasePriceMinor: 100000,
+      );
+      await open(tester);
+      await enter(tester, 'intake-quantity', '4');
+      await enter(tester, 'intake-paid', '9.000,00');
+      await enter(tester, 'intake-name', 'sint');
+      ListTile option(String text) =>
+          tester.widget<ListTile>(find.widgetWithText(ListTile, text));
+      expect(option('Agua sintética').selected, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+      expect(option('Agua sintética').selected, isFalse);
+      expect(option('Snack sintético').selected, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await tester.pumpAndSettle();
+      expect(option('Agua sintética').selected, isTrue);
+      expect(option('Snack sintético').selected, isFalse);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(value(tester, 'intake-name'), 'Snack sintético');
+      expect(value(tester, 'intake-sku'), 'SNACK');
+      expect(value(tester, 'intake-pvp'), '1.800,00');
+      expect(value(tester, 'intake-cost'), isEmpty);
+      expect(value(tester, 'intake-supplier'), 'Proveedor del snack');
+      expect(value(tester, 'intake-quantity'), '4');
+      expect(value(tester, 'intake-paid'), '9.000,00');
+      expect(find.text('Reponer producto · existencias: 7'), findsOneWidget);
+      expect(
+        tester
+            .widget<DropdownButtonFormField<String>>(keyed('intake-category-'))
+            .initialValue,
+        'food',
+      );
+      expect(focused(tester, find.byKey(const Key('intake-quantity'))), isTrue);
+      expectNoPurchaseWrites();
+      expect(store.stock.single.quantity, 7);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Enter without arrows selects the first matching purchase product',
+    (tester) async {
+      store.products.addAll([
+        const CatalogProduct(
+          id: 'first',
+          name: 'Primero sintético',
+          categoryId: 'food',
+          listPriceMinor: 10000,
+        ),
+        const CatalogProduct(
+          id: 'second',
+          name: 'Segundo sintético',
+          categoryId: 'food',
+          listPriceMinor: 20000,
+        ),
+      ]);
+      await open(tester);
+      await enter(tester, 'intake-name', 'sint');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(value(tester, 'intake-name'), 'Primero sintético');
+      expect(value(tester, 'intake-pvp'), '100,00');
+      expect(focused(tester, find.byKey(const Key('intake-quantity'))), isTrue);
+      expectNoPurchaseWrites();
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'purchase arrows keep the eighth option visible after reopening',
+    (tester) async {
+      for (var index = 0; index < 10; index++) {
+        store.products.add(
+          CatalogProduct(
+            id: 'series-$index',
+            name: 'Serie sintética $index',
+            categoryId: 'food',
+            listPriceMinor: 10000 + index,
+          ),
+        );
+      }
+      await open(tester);
+      await enter(tester, 'intake-name', 'Serie');
+      expect(find.widgetWithText(ListTile, 'Serie sintética 8'), findsNothing);
+      for (var index = 0; index < 7; index++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        await tester.pumpAndSettle();
+      }
+      final last = find.widgetWithText(ListTile, 'Serie sintética 7');
+      expect(tester.widget<ListTile>(last).selected, isTrue);
+      expect(last.hitTestable(), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pumpAndSettle();
+      expect(focused(tester, find.byKey(const Key('intake-sku'))), isTrue);
+      expect(last, findsNothing);
+      expect(value(tester, 'intake-name'), 'Serie');
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.pumpAndSettle();
+      expect(focused(tester, find.byKey(const Key('intake-name'))), isTrue);
+      expect(value(tester, 'intake-name'), 'Serie');
+      expect(tester.widget<ListTile>(last).selected, isTrue);
+      expect(last.hitTestable(), findsOneWidget);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(value(tester, 'intake-name'), 'Serie sintética 7');
+      expectNoPurchaseWrites();
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  for (final source in ['intake-quantity', 'intake-cost', 'intake-pvp']) {
+    testWidgets('Ctrl J from $source adds and focuses a new purchase product', (
+      tester,
+    ) async {
+      await open(tester);
+      await fill(tester);
+      await enter(tester, 'intake-paid', '4.000,00');
+      final original = {
+        for (final key in [
+          'intake-name',
+          'intake-sku',
+          'intake-supplier',
+          'intake-quantity',
+          'intake-cost',
+          'intake-pvp',
+          'intake-paid',
+        ])
+          key: value(tester, key),
+      };
+      await tap(tester, find.byKey(Key(source)));
+      await addShortcut(tester);
+      expect(keyed('intake-name'), findsNWidgets(2));
+      expect(focused(tester, keyed('intake-name-').last), isTrue);
+      for (final field in original.entries) {
+        expect(value(tester, field.key), field.value, reason: field.key);
+      }
+      expect(
+        tester
+            .widget<TextFormField>(keyed('intake-name-').last)
+            .controller!
+            .text,
+        isEmpty,
+      );
+      // The new product field does not itself own Ctrl+J.
+      await addShortcut(tester);
+      expect(keyed('intake-name'), findsNWidgets(2));
+      expect(focused(tester, keyed('intake-name-').last), isTrue);
+      await controller.load();
+      await tester.pumpAndSettle();
+      expect(focused(tester, keyed('intake-name-').last), isTrue);
+      expectNoPurchaseWrites();
+      expect(store.stock, isEmpty);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('Ctrl J is confined to purchase quantity cost and PVP fields', (
+    tester,
+  ) async {
+    await open(tester);
+    await fill(tester);
+    for (final key in [
+      'intake-name',
+      'intake-sku',
+      'intake-supplier',
+      'intake-paid',
+    ]) {
+      await tap(tester, find.byKey(Key(key)));
+      await addShortcut(tester);
+      expect(keyed('intake-name'), findsOneWidget, reason: key);
+    }
+    await tap(tester, find.byKey(const Key('intake-quantity')));
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyJ);
+    for (final modifier in [
+      LogicalKeyboardKey.shiftLeft,
+      LogicalKeyboardKey.altLeft,
+      LogicalKeyboardKey.metaLeft,
+    ]) {
+      await tester.sendKeyDownEvent(modifier);
+      await addShortcut(tester);
+      await tester.sendKeyUpEvent(modifier);
+      expect(keyed('intake-name'), findsOneWidget, reason: modifier.keyLabel);
+    }
+    expect(focused(tester, find.byKey(const Key('intake-quantity'))), isTrue);
+    expectNoPurchaseWrites();
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Ctrl J cannot change a purchase while acceptance is pending', (
+    tester,
+  ) async {
+    await open(tester);
+    await fill(tester);
+    final submit = find.byKey(const Key('intake-submit'));
+    await tester.ensureVisible(submit);
+    await tester.tap(submit);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('purchase-confirmation')), findsOneWidget);
+    await addShortcut(tester);
+    expect(keyed('intake-name'), findsOneWidget);
+    expect(value(tester, 'intake-name'), 'Agua sintética');
+    expectNoPurchaseWrites();
+    await tester.tap(find.byKey(const Key('purchase-confirm-cancel')));
+    await tester.pumpAndSettle();
+    await tap(tester, find.byKey(const Key('intake-cost')));
+    await addShortcut(tester);
+    expect(keyed('intake-name'), findsNWidgets(2));
+    expectNoPurchaseWrites();
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Ctrl J respects a reopened pending purchase lock', (
+    tester,
+  ) async {
+    store.pending.add(
+      PreparedStockIntake(
+        status: 'prepared',
+        preparedAtUtc: DateTime.utc(2026, 12, 1),
+        command: StockIntakeCommand(
+          commandId: 'pending-keyboard',
+          productId: 'pending-product',
+          productName: 'Producto pendiente sintético',
+          categoryId: 'food',
+          supplierName: 'Proveedor sintético',
+          totalPurchasePriceMinor: 10000,
+          listPriceMinor: 20000,
+          quantity: 2,
+          paymentOptionId: 'cash',
+          occurredAtUtc: DateTime.utc(2026, 12, 1),
+        ),
+      ),
+    );
+    await open(tester);
+    expect(controller.formLocked, isTrue);
+    for (final key in ['intake-quantity', 'intake-cost', 'intake-pvp']) {
+      final field = find.byKey(Key(key));
+      expect(tester.widget<TextFormField>(field).enabled, isFalse);
+      await tap(tester, field);
+      await addShortcut(tester);
+      expect(keyed('intake-name'), findsOneWidget);
+    }
+    expect(value(tester, 'intake-name'), 'Producto pendiente sintético');
+    expect(value(tester, 'intake-quantity'), '2');
+    expect(value(tester, 'intake-cost'), '100,00');
+    expect(value(tester, 'intake-pvp'), '200,00');
+    expectNoPurchaseWrites();
+    expect(store.pending, hasLength(1));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Ctrl J shares the purchase limit of one hundred products', (
+    tester,
+  ) async {
+    final at = DateTime.utc(2026, 12, 1);
+    store.batchPending.add(
+      PreparedPurchaseBatch(
+        status: 'rejected',
+        rejectionReason: 'Revisar compra sintética.',
+        preparedAtUtc: at,
+        command: PurchaseBatchCommand(
+          commandId: 'keyboard-limit',
+          categoryId: 'food',
+          paymentOptionId: 'cash',
+          totalPaidMinor: 9900,
+          occurredAtUtc: at,
+          items: [
+            for (var index = 0; index < 99; index++)
+              StockIntakeCommand(
+                commandId: 'line-$index',
+                productId: 'product-$index',
+                productName: 'Producto sintético $index',
+                categoryId: 'food',
+                supplierName: 'Proveedor sintético',
+                totalPurchasePriceMinor: 100,
+                listPriceMinor: 200,
+                quantity: 1,
+                paymentOptionId: 'cash',
+                occurredAtUtc: at,
+              ),
+          ],
+        ),
+      ),
+    );
+    await open(tester);
+    expect(await controller.discardBatch('keyboard-limit'), isTrue);
+    await tester.pumpAndSettle();
+    expect(keyed('intake-name'), findsNWidgets(99));
+    await tap(tester, find.byKey(const Key('intake-quantity')));
+    await addShortcut(tester);
+    expect(keyed('intake-name'), findsNWidgets(100));
+    expect(focused(tester, keyed('intake-name-').last), isTrue);
+    final lastQuantity = keyed('intake-quantity-').last;
+    await tap(tester, lastQuantity);
+    await addShortcut(tester);
+    expect(keyed('intake-name'), findsNWidgets(100));
+    expect(focused(tester, lastQuantity), isTrue);
+    expect(
+      tester
+          .widget<OutlinedButton>(find.byKey(const Key('intake-add-product')))
+          .onPressed,
+      isNull,
+    );
+    expect(value(tester, 'intake-name'), 'Producto sintético 0');
+    expect(value(tester, 'intake-paid'), '99,00');
+    expectNoPurchaseWrites();
+    expect(store.stock, isEmpty);
+    expect(tester.takeException(), isNull);
+  });
 
   for (final width in [1120.0, 400.0]) {
     testWidgets(
