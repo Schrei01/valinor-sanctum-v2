@@ -120,7 +120,7 @@ void main() {
   );
 
   testWidgets(
-    'Ctrl J cannot add sales or purchase rows after switching to Compras',
+    'Ctrl J in Compras adds a purchase product without adding sales lines',
     (tester) async {
       final quick = FakeQuickSalesStore();
       await open(tester, quick, purchases: FakeStockIntakeStore());
@@ -133,7 +133,7 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.keyJ);
       await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
       await tester.pumpAndSettle();
-      expect(find.text('Producto 2'), findsNothing);
+      expect(find.text('Producto 2'), findsOneWidget);
       await tester.tap(find.text('Ventas').first);
       await tester.pumpAndSettle();
       expect(find.byKey(ValueKey('quick-quantity-$first')), findsOneWidget);
