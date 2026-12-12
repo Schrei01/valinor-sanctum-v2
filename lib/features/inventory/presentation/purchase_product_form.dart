@@ -368,11 +368,22 @@ class _PurchaseProductFormState extends State<_PurchaseProductForm> {
             _supplierId = defaults?.supplierId;
             widget.onChanged();
           });
-          _quantityFocus.requestFocus();
-          _quantity.selection = TextSelection(
-            baseOffset: 0,
-            extentOffset: _quantity.text.length,
-          );
+          // Let the submitted Name finish its input-connection lifecycle before
+          // opening the quantity's connection and selecting its current value.
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted ||
+                widget.locked ||
+                _existing?.id != product.id ||
+                !_productFocus.hasFocus ||
+                ModalRoute.of(context)?.isCurrent == false) {
+              return;
+            }
+            _quantityFocus.requestFocus();
+            _quantity.selection = TextSelection(
+              baseOffset: 0,
+              extentOffset: _quantity.text.length,
+            );
+          });
         },
         fieldViewBuilder: (context, controller, focus, submit) => TextFormField(
           key: _key('intake-name'),

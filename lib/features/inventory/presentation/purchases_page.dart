@@ -34,6 +34,7 @@ class _PurchaseFormLine {
 class _PurchasesPageState extends State<PurchasesPage> {
   final _header = GlobalKey<FormState>();
   final _paid = TextEditingController();
+  final _categoryFocus = FocusNode();
   final _lines = <_PurchaseFormLine>[_PurchaseFormLine()];
   String? _categoryId, _paymentId, _hydrated, _formError;
   bool _paidManual = false;
@@ -115,6 +116,7 @@ class _PurchasesPageState extends State<PurchasesPage> {
   void dispose() {
     widget.controller.removeListener(_changed);
     _paid.dispose();
+    _categoryFocus.dispose();
     super.dispose();
   }
 
@@ -344,53 +346,68 @@ class _PurchasesPageState extends State<PurchasesPage> {
                         key: const Key('intake-balance'),
                       ),
                       const SizedBox(height: 16),
-                      DropdownButtonFormField<String>(
-                        key: ValueKey('intake-category-$_version'),
-                        initialValue: _categoryId,
-                        isExpanded: true,
-                        decoration: const InputDecoration(
-                          labelText: 'Categoría de la compra',
-                          helperText:
-                              'Todos los productos deben tener esta categoría.',
-                        ),
-                        items: [
-                          for (final category in data.categories.where(
-                            (cat) =>
-                                cat.isActive &&
-                                cat.name.trim().toLowerCase() != 'evento',
-                          ))
-                            DropdownMenuItem(
-                              value: category.id,
-                              child: Text(category.name),
-                            ),
-                        ],
-                        onChanged: locked
-                            ? null
-                            : (value) => setState(() {
-                                if (_lines.any(
-                                  (line) =>
-                                      line.key.currentState?.existingCategory !=
-                                          null &&
-                                      line.key.currentState!.existingCategory !=
-                                          value,
-                                )) {
-                                  _formError =
-                                      'Retira los productos de otra categoría antes de cambiar la categoría de la compra.';
-                                  _version++;
-                                } else {
-                                  _categoryId = value;
-                                  _formError = null;
-                                }
-                              }),
-                        validator: (value) =>
-                            data.categories.any(
+                      Shortcuts(
+                        shortcuts: const {
+                          SingleActivator(LogicalKeyboardKey.arrowDown):
+                              ActivateIntent(),
+                          SingleActivator(LogicalKeyboardKey.arrowUp):
+                              ActivateIntent(),
+                        },
+                        child: DropdownButtonFormField<String>(
+                          key: ValueKey('intake-category-$_version'),
+                          focusNode: _categoryFocus,
+                          initialValue: _categoryId,
+                          isExpanded: true,
+                          decoration: const InputDecoration(
+                            labelText: 'Categoría de la compra',
+                            helperText:
+                                'Todos los productos deben tener esta categoría.',
+                          ),
+                          items: [
+                            for (final category in data.categories.where(
                               (cat) =>
-                                  cat.id == value &&
                                   cat.isActive &&
                                   cat.name.trim().toLowerCase() != 'evento',
-                            )
-                            ? null
-                            : 'Elige una categoría activa.',
+                            ))
+                              DropdownMenuItem(
+                                value: category.id,
+                                child: Text(category.name),
+                              ),
+                          ],
+                          onChanged: locked
+                              ? null
+                              : (value) => setState(() {
+                                  if (_lines.any(
+                                    (line) =>
+                                        line
+                                                .key
+                                                .currentState
+                                                ?.existingCategory !=
+                                            null &&
+                                        line
+                                                .key
+                                                .currentState!
+                                                .existingCategory !=
+                                            value,
+                                  )) {
+                                    _formError =
+                                        'Retira los productos de otra categoría antes de cambiar la categoría de la compra.';
+                                    _version++;
+                                  } else {
+                                    _categoryId = value;
+                                    _formError = null;
+                                  }
+                                }),
+                          validator: (value) =>
+                              data.categories.any(
+                                (cat) =>
+                                    cat.id == value &&
+                                    cat.isActive &&
+                                    cat.name.trim().toLowerCase() != 'evento',
+                              )
+                              ? null
+                              : 'Elige una categoría activa.',
+                        ),
                       ),
                     ],
                   ),
