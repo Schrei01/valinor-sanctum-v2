@@ -288,6 +288,27 @@ ORDER BY document.occurred_at_utc,document.id,line.sequence''',
         );
       }
     }
+    final discountByProduct = <(String, String), BigInt>{};
+    for (final d in await txn.rawQuery(
+      '''SELECT r.sale_document_id,p.allocations_json
+      FROM sale_discount_redemptions v JOIN sale_discount_plans p ON p.request_id=v.request_id
+      JOIN(SELECT q.command_id,json_extract(c.response_json,'\$.result.saleDocumentId') sale_document_id
+        FROM quick_sale_requests q JOIN command_log c ON c.id=q.command_id WHERE q.status='confirmed') r ON r.command_id=v.request_id
+      JOIN business_documents doc ON doc.id=v.document_id AND doc.status='posted'
+      JOIN journal_entries e ON e.document_id=doc.id AND e.status='posted' ''',
+    )) {
+      for (final part in jsonDecode(d['allocations_json'] as String) as List) {
+        final key = (
+          d['sale_document_id'] as String,
+          part['productId'] as String,
+        );
+        discountByProduct.update(
+          key,
+          (n) => n + BigInt.from(part['amountMinor'] as int),
+          ifAbsent: () => BigInt.from(part['amountMinor'] as int),
+        );
+      }
+    }
     final sales = <ReportSaleLine>[];
     var hasOtherSelectedTender = false;
     for (final row in saleRows) {
@@ -306,7 +327,13 @@ ORDER BY document.occurred_at_utc,document.id,line.sequence''',
             row['product_id'] as String,
           )] ??
           BigInt.zero;
-      final credit = quick == null ? gross : tender.credit - voucher;
+      final discount =
+          discountByProduct[(
+            row['sale_id'] as String,
+            row['product_id'] as String,
+          )] ??
+          BigInt.zero;
+      final credit = quick == null ? gross : tender.credit - voucher - discount;
       if (quick != null &&
           gross !=
               tender.cash + tender.transfer + tender.other + tender.credit) {
@@ -325,8 +352,9 @@ ORDER BY document.occurred_at_utc,document.id,line.sequence''',
           categoryId: row['category_id'] as String? ?? '',
           categoryName: row['category_name'] as String? ?? 'Sin categoría',
           quantity: row['quantity'] as int,
-          salesMinor: reportMinor(gross - voucher),
+          salesMinor: reportMinor(gross - voucher - discount),
           voucherMinor: reportMinor(voucher),
+          discountMinor: reportMinor(discount),
           costMinor: row['total_cost_minor'] as int,
           cashMinor: reportMinor(tender.cash),
           transferMinor: reportMinor(tender.transfer),
@@ -448,6 +476,11 @@ JOIN journal_entries entry ON entry.document_id=document.id AND entry.status='po
               (l) => reportMinor(
                 BigInt.from(l['total_minor'] as int) -
                     (voucherByProduct[(
+                          l['sale_id'] as String,
+                          l['product_id'] as String,
+                        )] ??
+                        BigInt.zero) -
+                    (discountByProduct[(
                           l['sale_id'] as String,
                           l['product_id'] as String,
                         )] ??

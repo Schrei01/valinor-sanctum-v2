@@ -35,11 +35,15 @@ abstract final class SqliteCreditPolicy {
         (await db.query('credit_policy_start')).single['command_order'] as int;
     final profile = (await db.query('app_profile', where: 'id=1')).single;
     final limit = 250000 * _power10(profile['money_scale'] as int);
+    final hasDiscounts =
+        (await db.rawQuery('PRAGMA user_version')).single.values.single
+            as int >=
+        34;
     final events = await db.rawQuery(
       '''
 SELECT c.rowid command_order,c.committed_at_utc,
  CASE WHEN q.command_id IS NOT NULL THEN
-   coalesce(json_extract(q.canonical_payload,'\$.creditMinor'),0)-coalesce(json_extract(q.canonical_payload,'\$.voucherMinor'),0)
+   coalesce(json_extract(q.canonical_payload,'\$.creditMinor'),0)-coalesce(json_extract(q.canonical_payload,'\$.voucherMinor'),0)-coalesce(json_extract(q.canonical_payload,'\$.discountMinor'),0)
  ELSE r.initial_minor-coalesce((SELECT sum(s.amount_minor) FROM all_receivable_settlements s
    JOIN business_documents d ON d.id=s.collection_id AND d.status='posted'
    JOIN journal_entries j ON j.document_id=d.id AND j.status='posted'
@@ -59,6 +63,7 @@ JOIN command_log paid ON paid.id=d.command_id
 WHERE l.debtor_id=? AND paid.rowid>? AND paid.rowid>linked.rowid
 AND NOT EXISTS(SELECT 1 FROM quick_sale_requests q WHERE q.collection_command_id=d.command_id)
 AND NOT EXISTS(SELECT 1 FROM membership_voucher_collections v WHERE v.document_id=d.id)
+${hasDiscounts ? 'AND NOT EXISTS(SELECT 1 FROM sale_discount_redemptions v WHERE v.document_id=d.id)' : ''}
 GROUP BY paid.rowid,paid.committed_at_utc
 ORDER BY command_order
 ''',

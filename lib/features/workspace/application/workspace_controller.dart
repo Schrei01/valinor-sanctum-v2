@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../../discounts/domain/discount_store.dart';
 import '../../memberships/domain/membership.dart';
 import '../../events/domain/events_store.dart';
 import '../../debtors/domain/debtors_store.dart';
@@ -48,6 +49,7 @@ class WorkspaceController extends ChangeNotifier {
   DebtorsStore? get debtorsStore => _session?.debtorsStore;
   MembershipStore? get membershipStore => _session?.membershipStore;
   ReportsStore? get reportsStore => _session?.reportsStore;
+  DiscountsStore? get discountsStore => _session?.discountsStore;
 
   Future<void> initialize() async {
     if (busy || _disposed || state == WorkspaceState.ready) return;
@@ -100,7 +102,10 @@ class WorkspaceController extends ChangeNotifier {
       state = WorkspaceState.failed;
       final session = _session;
       _session = null;
-      if (session != null) await session.store.close();
+      if (session != null) {
+        session.discountsStore?.lock();
+        await session.store.close();
+      }
     } finally {
       busy = false;
       _emit();
@@ -121,6 +126,7 @@ class WorkspaceController extends ChangeNotifier {
       state = WorkspaceState.failed;
       if (identical(_session, session)) {
         _session = null;
+        session.discountsStore?.lock();
         await session.store.close();
       }
     } finally {
@@ -151,7 +157,10 @@ class WorkspaceController extends ChangeNotifier {
     _disposed = true;
     final session = _session;
     _session = null;
-    if (session != null) unawaited(session.store.close());
+    if (session != null) {
+      session.discountsStore?.lock();
+      unawaited(session.store.close());
+    }
     super.dispose();
   }
 }
