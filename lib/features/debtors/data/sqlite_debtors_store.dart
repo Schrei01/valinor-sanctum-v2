@@ -64,13 +64,27 @@ ORDER BY receivable.id,line.sequence
           voucherAmounts[v['request_id'] as String] = v['amount_minor'] as int;
         }
       }
+      final discountAmounts = <String, int>{};
+      if ((await txn.rawQuery('PRAGMA user_version')).single.values.single
+              as int >=
+          34) {
+        for (final d in await txn.rawQuery(
+          '''SELECT v.* FROM sale_discount_redemptions v
+          JOIN business_documents d ON d.id=v.document_id AND d.status='posted'
+          JOIN journal_entries e ON e.document_id=d.id AND e.status='posted' ''',
+        )) {
+          voucherDocs.add(d['document_id'] as String);
+          discountAmounts[d['request_id'] as String] = d['amount_minor'] as int;
+        }
+      }
       final rows = [
         for (final r in originalRows)
           {
             ...r,
             'credit_minor':
                 (r['credit_minor'] as int) -
-                (voucherAmounts[r['quick_request_id']] ?? 0),
+                (voucherAmounts[r['quick_request_id']] ?? 0) -
+                (discountAmounts[r['quick_request_id']] ?? 0),
           },
       ];
       final previousBalances = await _balancesBeforeCharges(
@@ -103,6 +117,7 @@ ORDER BY receivable.id,line.sequence
               products[r['id']] ?? const <DebtorChargeProduct>[],
             ),
             saleTotalMinor: r['sale_total_minor'] as int?,
+            discountMinor: discountAmounts[r['quick_request_id']] ?? 0,
             isLoan: r['is_loan'] == 1,
           ),
         );
@@ -825,7 +840,7 @@ JOIN journal_lines line ON line.entry_id=entry.id WHERE document.status='posted'
     '''SELECT balance.*,link.debtor_id,document.rowid document_order,request.command_id quick_request_id,
  sale.receivable_minor sale_total_minor,CASE WHEN loan.document_id IS NULL THEN 0 ELSE 1 END is_loan,
  coalesce(sale.label_snapshot,CASE WHEN loan.document_id IS NOT NULL THEN 'Préstamo desde inversión' ELSE 'Saldo anterior' END) label,CASE WHEN opening.document_id IS NULL THEN 0 ELSE 1 END is_opening,
- CASE WHEN request.command_id IS NOT NULL AND json_valid(request.canonical_payload) AND json_extract(request.canonical_payload,'\$.version') IN(2,3,4)
+ CASE WHEN request.command_id IS NOT NULL AND json_valid(request.canonical_payload) AND json_extract(request.canonical_payload,'\$.version') IN(2,3,4,5)
  THEN json_extract(request.canonical_payload,'\$.creditMinor') ELSE balance.initial_minor END credit_minor
  FROM customer_receivable_balances balance LEFT JOIN debtor_receivables link ON link.receivable_id=balance.id
  LEFT JOIN sales sale ON sale.document_id=balance.origin_document_id LEFT JOIN debtor_openings opening ON opening.document_id=balance.origin_document_id

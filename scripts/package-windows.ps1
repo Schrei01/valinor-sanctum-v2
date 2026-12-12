@@ -105,7 +105,7 @@ Valinor Sanctum 2.0 - Edición para Windows x64
 Extrae la carpeta completa y abre valinor_sanctum_2.exe.
 Conserva las DLL y la carpeta data junto al ejecutable.
 La app abre en Ventas. El menú contiene Catálogo, Compras, Ventas, Deudores,
-Tesorería, Eventos, Membresías y Reportes. Si la base es nueva, Valinor se configura
+Tesorería, Eventos, Membresías, Reportes y Administración. Si la base es nueva, Valinor se configura
 automáticamente con COP, 0 decimales y hora de Bogotá, sin formularios de alta.
 En Compras indica arriba Total pagado, Pagar desde y una categoría común.
 Agrega los productos con Agregar producto; puedes crear o reponer cada uno.
@@ -143,6 +143,11 @@ Comparte el pago de la cuenta, sin cantidades de juegos ni descuento de inventar
 Elige Efectivo, Transferencia o Deudas. Transferencia usa la cuenta de Nequi;
 ese nombre aparece en el selector, resumen e historial de Ventas.
 Registrar venta guarda entrega, stock, costo y cobro en una sola operación.
+Administración permite crear la contraseña local y programar códigos por porcentaje
+o valor fijo, categorías elegibles, fechas y límite de usos opcionales.
+En Ventas escribe un Código de descuento y pulsa Aplicar: muestra subtotal,
+descuento y total neto. No se combina con el bono de membresía en la misma cuenta.
+El uso del código se consume solo al confirmar, sin cambiar PVP ni costo del catálogo.
 En Cuenta puedes escribir un nombre libre, buscar una persona registrada o
 abrir el selector de Deudores. Elegirla llena el nombre y vincula la cuenta.
 Para fiar, registra primero la persona en Deudores y selecciónala en Cuenta.

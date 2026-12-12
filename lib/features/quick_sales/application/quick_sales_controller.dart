@@ -1,4 +1,5 @@
 import 'dart:async';
+import '../../discounts/domain/discount_store.dart';
 import '../../debtors/domain/credit_policy.dart';
 import '../domain/account_voucher.dart';
 
@@ -13,10 +14,13 @@ import '../domain/account_payment_split.dart';
 class QuickSalesController extends ChangeNotifier {
   QuickSalesController({
     required this.store,
+    this.discountsStore,
     this.autosaveDelay = const Duration(milliseconds: 350),
   });
 
   final QuickSalesStore store;
+  final DiscountsStore? discountsStore;
+  bool isApplyingDiscount(String id) => _cards[id]?.applyingDiscount ?? false;
   final creditAlert = ValueNotifier<CreditBlock?>(null);
   final Duration autosaveDelay;
   QuickSalesSnapshot? snapshot;
@@ -155,8 +159,9 @@ class QuickSalesController extends ChangeNotifier {
               : 0,
           member?.periodId,
         );
-        if (quickConsumptionKey(adjusted) != card.account.consumptionKey) {
-          _change(entry.key, lines: adjusted);
+        final discounted = _discountLines(card.account.discount, adjusted);
+        if (quickConsumptionKey(discounted) != card.account.consumptionKey) {
+          _change(entry.key, lines: discounted);
         }
       }
       final openIds = next.accounts
@@ -235,6 +240,107 @@ class QuickSalesController extends ChangeNotifier {
                   .firstOrNull
                   ?.id,
       );
+
+  Future<bool> applyDiscount(String id, String code) async {
+    final card = _cards[id];
+    if (_disposed || card == null || isLocked(id) || card.applyingDiscount) {
+      return false;
+    }
+    if (card.account.lines.any((l) => l.useVoucher || l.voucherMinor > 0)) {
+      card.error =
+          'No puedes combinar un código de descuento con el bono de membresía. Desmarca el bono primero.';
+      _emit();
+      return false;
+    }
+    final source = discountsStore;
+    if (source == null) {
+      card.error =
+          'Los códigos de descuento no están disponibles en esta sesión.';
+      _emit();
+      return false;
+    }
+    card.applyingDiscount = true;
+    card.error = null;
+    _emit();
+    try {
+      final rule = await source.findCode(code);
+      if (_disposed || _cards[id] != card || isLocked(id)) return false;
+      if (!rule.availableAt(DateTime.now().toUtc())) {
+        throw const DiscountException(
+          'El código está desactivado, fuera de vigencia o agotó sus usos.',
+        );
+      }
+      if (card.account.lines.any((l) => l.useVoucher || l.voucherMinor > 0)) {
+        throw const DiscountException(
+          'No puedes combinar un código de descuento con el bono de membresía.',
+        );
+      }
+      final lines = _discountLines(rule, card.account.lines);
+      if (!lines.any((l) => l.discountMinor > 0)) {
+        throw const DiscountException(
+          'Este código no tiene productos elegibles con importe en la cuenta.',
+        );
+      }
+      _change(id, discount: rule, lines: lines);
+      return true;
+    } on DiscountException catch (e) {
+      if (!_disposed && _cards[id] == card) card.error = e.message;
+      return false;
+    } catch (_) {
+      if (!_disposed && _cards[id] == card) {
+        card.error = 'No se pudo comprobar el código. Reintenta.';
+      }
+      return false;
+    } finally {
+      card.applyingDiscount = false;
+      _emit();
+    }
+  }
+
+  void removeDiscount(String id) => _change(id, clearDiscount: true);
+
+  List<QuickSaleLine> _discountLines(
+    DiscountCode? rule,
+    List<QuickSaleLine> lines,
+  ) {
+    final products = {
+      for (final p in snapshot?.products ?? <CatalogProduct>[]) p.id: p,
+    };
+    Map<String, int> values = const {};
+    if (rule != null) {
+      try {
+        values = allocateDiscount(rule, [
+          for (final l in lines)
+            DiscountLine(
+              id: l.id,
+              categoryId: products[l.productId]?.categoryId,
+              grossMinor: lineGross(l),
+            ),
+        ]);
+      } on DiscountException {
+        // Keep incomplete/overflowing input editable; checkout validates it.
+      }
+    }
+    return [
+      for (final l in lines)
+        if (l.discountMinor == (values[l.id] ?? 0))
+          l
+        else
+          QuickSaleLine(
+            id: l.id,
+            productId: l.productId,
+            quantityText: l.quantityText,
+            unitPriceMinor: l.unitPriceMinor,
+            paymentOptionId: l.paymentOptionId,
+            paymentParts: l.paymentParts,
+            membershipDiscount: l.membershipDiscount,
+            useVoucher: l.useVoucher,
+            voucherMinor: l.voucherMinor,
+            voucherPeriodId: l.voucherPeriodId,
+            discountMinor: values[l.id] ?? 0,
+          ),
+    ];
+  }
 
   void rename(String id, String label) {
     final current = _cards[id]?.account;
@@ -394,6 +500,7 @@ class QuickSalesController extends ChangeNotifier {
           useVoucher: l.useVoucher,
           voucherMinor: l.voucherMinor,
           voucherPeriodId: l.voucherPeriodId,
+          discountMinor: l.discountMinor,
           paymentOptionId: optionId,
         ),
     ];
@@ -413,6 +520,8 @@ class QuickSalesController extends ChangeNotifier {
     String? customerName,
     String? debtorId,
     bool clearDebtor = false,
+    DiscountCode? discount,
+    bool clearDiscount = false,
     List<QuickSaleLine>? lines,
     String? paymentMode,
     String? accountPaymentOptionId,
@@ -427,17 +536,27 @@ class QuickSalesController extends ChangeNotifier {
       customerName: customerName,
       debtorId: debtorId,
       clearDebtor: clearDebtor,
+      discount: discount,
+      clearDiscount: clearDiscount,
       lines: lines,
       paymentMode: paymentMode,
       accountPaymentOptionId: accountPaymentOptionId,
       clearAccountPayment: clearAccountPayment,
       paymentSplitBasis: paymentSplitBasis,
     );
+    if (candidate.discount != null &&
+        candidate.lines.any((l) => l.useVoucher || l.voucherMinor > 0)) {
+      card.error =
+          'El bono y los códigos de descuento no se pueden combinar. Quita el código para usar el bono.';
+      _emit();
+      return;
+    }
     final member = snapshot?.memberships
         .where((m) => m.personId == candidate.debtorId)
         .firstOrNull;
     if (candidate.paymentMode == 'legacy' &&
-        candidate.lines.any((l) => l.useVoucher)) {
+        (candidate.discount != null ||
+            candidate.lines.any((l) => l.useVoucher))) {
       final split = candidate.isPaymentSplit;
       candidate = _copy(
         candidate,
@@ -454,11 +573,12 @@ class QuickSalesController extends ChangeNotifier {
           : 0,
       member?.periodId,
     );
+    adjusted = _discountLines(candidate.discount, adjusted);
     final changedConsumption =
         quickConsumptionKey(adjusted) != card.account.consumptionKey;
     final invalidateSplit = card.account.isPaymentSplit && changedConsumption;
     final fullyCovered =
-        adjusted.any((l) => l.voucherMinor > 0) &&
+        adjusted.any((l) => l.voucherMinor > 0 || l.discountMinor > 0) &&
         adjusted.every((l) => linePayable(l) == BigInt.zero);
     if (fullyCovered) {
       adjusted = [
@@ -472,6 +592,7 @@ class QuickSalesController extends ChangeNotifier {
             useVoucher: l.useVoucher,
             voucherMinor: l.voucherMinor,
             voucherPeriodId: l.voucherPeriodId,
+            discountMinor: l.discountMinor,
           ),
       ];
       candidate = _copy(
@@ -537,6 +658,7 @@ class QuickSalesController extends ChangeNotifier {
             label: card.account.label,
             customerName: card.account.customerName,
             debtorId: card.account.debtorId,
+            discount: card.account.discount,
             paymentMode: card.account.paymentMode,
             accountPaymentOptionId: card.account.accountPaymentOptionId,
             paymentSplitBasis: card.account.paymentSplitBasis,
@@ -572,13 +694,9 @@ class QuickSalesController extends ChangeNotifier {
     return !_disposed;
   }
 
-  BigInt totalFor(QuickSaleAccount account) => account.lines.fold(
-    BigInt.zero,
-    (sum, line) =>
-        sum +
-        BigInt.from(line.unitPriceMinor ?? 0) *
-            BigInt.from(int.tryParse(line.quantityText) ?? 0),
-  );
+  BigInt subtotalFor(QuickSaleAccount account) => accountGross(account);
+  BigInt totalFor(QuickSaleAccount account) =>
+      accountGross(account) - accountDiscount(account);
 
   BigInt get openAccountsTotal =>
       accounts.fold(BigInt.zero, (sum, account) => sum + totalFor(account));
@@ -603,12 +721,26 @@ class QuickSalesController extends ChangeNotifier {
                       )
                 : BigInt.from(line.unitPriceMinor ?? 0) *
                           BigInt.from(int.tryParse(line.quantityText) ?? 0) -
-                      BigInt.from(line.voucherMinor)),
+                      BigInt.from(line.voucherMinor) -
+                      BigInt.from(line.discountMinor)),
       );
 
   Future<bool> register(String id) async {
     final card = _cards[id];
     if (_disposed || card == null || isLocked(id)) return false;
+    if (card.applyingDiscount) {
+      card.error =
+          'Espera a que termine de comprobarse el código antes de registrar la venta.';
+      _emit();
+      return false;
+    }
+    if (card.account.discount != null &&
+        accountDiscount(card.account) <= BigInt.zero) {
+      card.error =
+          'El código no tiene productos elegibles con importe en esta cuenta. Quita el código o revisa los productos.';
+      _emit();
+      return false;
+    }
     final seenBulk = <String>{};
     for (final line in card.account.lines) {
       final product = snapshot?.products
@@ -644,7 +776,10 @@ class QuickSalesController extends ChangeNotifier {
     }
     final now = DateTime.now().toUtc();
     final total = totalFor(card.account);
-    if (total <= BigInt.zero || total > BigInt.from(0x7fffffffffffffff)) {
+    if (total < BigInt.zero ||
+        (total == BigInt.zero &&
+            accountDiscount(card.account) == BigInt.zero) ||
+        total > BigInt.from(0x7fffffffffffffff)) {
       card.error =
           'Elige productos y cantidades válidas para registrar la venta.';
       card.acting = false;
@@ -675,6 +810,8 @@ class QuickSalesController extends ChangeNotifier {
       accountRevision: card.account.revision,
       label: card.account.label,
       totalMinor: total.toInt(),
+      discountMinor: accountDiscount(card.account).toInt(),
+      discountCode: card.account.discount?.code,
       creditMinor: creditTotalFor(card.account).toInt(),
       customerName: hasCreditFor(card.account) ? customer : '',
       debtorId: card.account.debtorId,
@@ -733,6 +870,9 @@ class QuickSalesController extends ChangeNotifier {
           label: pending.label,
           totalMinor: pending.totalMinor,
           creditMinor: pending.creditMinor,
+          voucherMinor: pending.voucherMinor,
+          discountMinor: pending.discountMinor,
+          discountCode: pending.discountCode,
           customerName: pending.customerName,
           occurredAtUtc: pending.occurredAtUtc,
           preparedAtUtc: pending.preparedAtUtc,
@@ -870,6 +1010,8 @@ class QuickSalesController extends ChangeNotifier {
     String? customerName,
     String? debtorId,
     bool clearDebtor = false,
+    DiscountCode? discount,
+    bool clearDiscount = false,
     List<QuickSaleLine>? lines,
     int? revision,
     String? paymentMode,
@@ -881,6 +1023,7 @@ class QuickSalesController extends ChangeNotifier {
     label: label ?? current.label,
     customerName: customerName ?? current.customerName,
     debtorId: clearDebtor ? null : debtorId ?? current.debtorId,
+    discount: clearDiscount ? null : discount ?? current.discount,
     revision: revision ?? current.revision,
     status: current.status,
     updatedAtUtc: current.updatedAtUtc,
@@ -922,6 +1065,7 @@ class _CardState {
   bool acting = false;
   bool saveRejected = false;
   bool awaitingUnlock = false;
+  bool applyingDiscount = false;
   int editorEpoch = 0;
   String? error;
   PreparedQuickSale? pending;
