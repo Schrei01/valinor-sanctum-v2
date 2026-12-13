@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import '../../../core/presentation/grouped_number_formatter.dart';
 import '../../debtors/presentation/credit_alert_listener.dart';
 import '../../../core/domain/money.dart';
@@ -549,6 +551,7 @@ class _QuickAccountCardState extends State<_QuickAccountCard> {
             const SizedBox(height: 16),
             for (final line in account.lines)
               Padding(
+                key: ValueKey('quick-row-${line.id}'),
                 padding: const EdgeInsets.only(bottom: 12),
                 child: _QuickLineEditor(
                   key: ValueKey('quick-line-${line.id}'),
@@ -1023,6 +1026,9 @@ class _QuickLineEditorState extends State<_QuickLineEditor> {
   @override
   void didUpdateWidget(covariant _QuickLineEditor oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.data != widget.data && _productFocus.hasFocus) {
+      _resetHighlightWhenReady();
+    }
     if (widget.productFocusRequest != oldWidget.productFocusRequest) {
       _focusProductWhenReady();
     }
@@ -1053,6 +1059,7 @@ class _QuickLineEditorState extends State<_QuickLineEditor> {
   }
 
   void _productChanged(String query) {
+    _resetHighlightWhenReady();
     final selected = _productFor(widget.line.productId);
     if (selected != null && query != selected.name) {
       widget.onChanged(
@@ -1064,6 +1071,19 @@ class _QuickLineEditorState extends State<_QuickLineEditor> {
         ),
       );
     }
+  }
+
+  // RawAutocomplete carries the arrow index across searches. Reset it after
+  // the field listener has installed the new results, including after a sale
+  // in a different account has exhausted one of the previous choices.
+  void _resetHighlightWhenReady() {
+    scheduleMicrotask(() {
+      if (!mounted || widget.locked || !_productFocus.hasFocus) return;
+      final field = _productFocus.context;
+      if (field != null) {
+        Actions.maybeInvoke(field, const AutocompleteFirstOptionIntent());
+      }
+    });
   }
 
   void _selected(CatalogProduct candidate) {
@@ -1117,6 +1137,30 @@ class _QuickLineEditorState extends State<_QuickLineEditor> {
       .replaceAll('é', 'e')
       .replaceAll(RegExp(r'[^a-z0-9]'), '');
 
+  // Flutter retains the iterable until the query changes. Resolve the current
+  // stock on iteration so Enter, arrows and the rendered list see the same rows.
+  Iterable<CatalogProduct> _matchingProducts(String query) sync* {
+    if (widget.locked) return;
+    final value = query.trim().toLowerCase();
+    final bulk = _bulkSearch(value);
+    for (final item in widget.data.availableProducts) {
+      if (item.isVariablePrice &&
+          widget.account.lines.any(
+            (other) => other.id != widget.line.id && other.productId == item.id,
+          )) {
+        continue;
+      }
+      if (value.isEmpty ||
+          item.name.toLowerCase().contains(value) ||
+          (item.isVariablePrice &&
+              bulk.isNotEmpty &&
+              _bulkSearch(item.name).contains(bulk)) ||
+          (item.sku?.toLowerCase().contains(value) ?? false)) {
+        yield item;
+      }
+    }
+  }
+
   KeyEventResult _selectFirstProductOnTab(FocusNode node, KeyEvent event) {
     final keyboard = HardwareKeyboard.instance;
     if (event is! KeyDownEvent ||
@@ -1137,7 +1181,10 @@ class _QuickLineEditorState extends State<_QuickLineEditor> {
     if (selected != null && _product.text == selected.name) {
       return KeyEventResult.ignored;
     }
-    options.onSelected(options.rows.first);
+    // The overlay can still show the previous keystroke until the next frame.
+    final first = _matchingProducts(_product.text).firstOrNull;
+    if (first == null) return KeyEventResult.ignored;
+    options.onSelected(first);
     return KeyEventResult.handled;
   }
 
@@ -1150,25 +1197,7 @@ class _QuickLineEditorState extends State<_QuickLineEditor> {
       textEditingController: _product,
       focusNode: _productFocus,
       displayStringForOption: (item) => item.name,
-      optionsBuilder: (query) {
-        if (widget.locked) return const Iterable<CatalogProduct>.empty();
-        final value = query.text.trim().toLowerCase();
-        return widget.data.availableProducts.where(
-          (item) =>
-              !(item.isVariablePrice &&
-                  widget.account.lines.any(
-                    (other) =>
-                        other.id != widget.line.id &&
-                        other.productId == item.id,
-                  )) &&
-              (value.isEmpty ||
-                  item.name.toLowerCase().contains(value) ||
-                  (item.isVariablePrice &&
-                      _bulkSearch(value).isNotEmpty &&
-                      _bulkSearch(item.name).contains(_bulkSearch(value))) ||
-                  (item.sku?.toLowerCase().contains(value) ?? false)),
-        );
-      },
+      optionsBuilder: (query) => _matchingProducts(query.text),
       onSelected: _selected,
       fieldViewBuilder: (context, textController, focusNode, submit) => Focus(
         canRequestFocus: false,
@@ -1192,17 +1221,13 @@ class _QuickLineEditorState extends State<_QuickLineEditor> {
           onChanged: _productChanged,
           textInputAction: TextInputAction.done,
           onEditingComplete: () {},
-          onSubmitted: (_) => submit(),
+          onSubmitted: (query) {
+            if (_matchingProducts(query).isNotEmpty) submit();
+          },
         ),
       ),
       optionsViewBuilder: (context, select, options) {
-        final available = {
-          for (final p in widget.data.availableProducts) p.id: p,
-        };
-        final rows = options
-            .map((p) => available[p.id])
-            .whereType<CatalogProduct>()
-            .toList();
+        final rows = options.toList();
         if (rows.isEmpty) return const SizedBox.shrink();
         return Align(
           alignment: Alignment.topLeft,
@@ -1218,7 +1243,7 @@ class _QuickLineEditorState extends State<_QuickLineEditor> {
                 key: _productOptionsKey,
                 lineId: line.id,
                 rows: rows,
-                highlightedProductId: options
+                highlightedProductId: rows
                     .elementAtOrNull(AutocompleteHighlightedOption.of(context))
                     ?.id,
                 availability: _availability,
