@@ -335,10 +335,14 @@ void main() {
                 expect(prior.remove('purchase_correction_line_id'), isNull);
               }
               if (row.key == 'quick_sales_lines') {
+                expect(prior.remove('discount_minor'), 0);
                 expect(prior.remove('membership_discount'), 0);
                 expect(prior.remove('voucher_selected'), 0);
                 expect(prior.remove('voucher_minor'), 0);
                 expect(prior.remove('voucher_period_id'), isNull);
+              }
+              if (row.key == 'quick_sales_accounts') {
+                expect(prior.remove('discount_json'), isNull);
               }
               return jsonEncode(prior);
             }).toList()..sort(),

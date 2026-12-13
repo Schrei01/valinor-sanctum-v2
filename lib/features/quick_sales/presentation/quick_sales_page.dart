@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import '../../../core/presentation/grouped_number_formatter.dart';
 import '../../debtors/presentation/credit_alert_listener.dart';
 import '../../../core/domain/money.dart';
@@ -175,6 +177,8 @@ class QuickSalesPage extends StatelessWidget {
                           title: Text(sale.label),
                           subtitle: Text(
                             [
+                              if (sale.result.discountMinor > 0)
+                                'Descuento ${sale.result.discountCode ?? ''}: ${inventoryMoney(sale.result.discountMinor, profile)}',
                               if (sale.result.creditMinor > 0)
                                 'Cliente: ${sale.result.customerName} · Deudas: ${inventoryMoney(sale.result.creditMinor, profile)}',
                               ...sale.lines.map(
@@ -221,10 +225,16 @@ class _QuickAccountCard extends StatefulWidget {
 class _QuickAccountCardState extends State<_QuickAccountCard> {
   late final _label = TextEditingController(text: widget.account.label);
   final _labelFocus = FocusNode();
+  late final _discountCode = TextEditingController(
+    text: widget.account.discount?.code ?? '',
+  );
 
   @override
   void didUpdateWidget(covariant _QuickAccountCard oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.account.discount?.code != widget.account.discount?.code) {
+      _discountCode.text = widget.account.discount?.code ?? '';
+    }
     if (!_labelFocus.hasFocus && _label.text != widget.account.label) {
       _label.text = widget.account.label;
     }
@@ -233,6 +243,7 @@ class _QuickAccountCardState extends State<_QuickAccountCard> {
   @override
   void dispose() {
     _label.dispose();
+    _discountCode.dispose();
     _labelFocus.dispose();
     super.dispose();
   }
@@ -476,7 +487,8 @@ class _QuickAccountCardState extends State<_QuickAccountCard> {
       final amount =
           BigInt.from(line.unitPriceMinor ?? 0) *
               BigInt.from(int.tryParse(line.quantityText) ?? 0) -
-          BigInt.from(line.voucherMinor);
+          BigInt.from(line.voucherMinor) -
+          BigInt.from(line.discountMinor);
       groups.update(
         option.displayLabel,
         (current) => current + amount,
@@ -539,6 +551,7 @@ class _QuickAccountCardState extends State<_QuickAccountCard> {
             const SizedBox(height: 16),
             for (final line in account.lines)
               Padding(
+                key: ValueKey('quick-row-${line.id}'),
                 padding: const EdgeInsets.only(bottom: 12),
                 child: _QuickLineEditor(
                   key: ValueKey('quick-line-${line.id}'),
@@ -575,6 +588,70 @@ class _QuickAccountCardState extends State<_QuickAccountCard> {
                       : 'Esta venta espera confirmación. Reintenta para recuperar su resultado sin duplicarla.',
                 ),
               ),
+            if (controller.discountsStore != null ||
+                account.discount != null) ...[
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 12,
+                runSpacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  SizedBox(
+                    width: 240,
+                    child: TextField(
+                      key: ValueKey('quick-discount-code-${account.id}'),
+                      controller: _discountCode,
+                      enabled:
+                          !locked &&
+                          !controller.isApplyingDiscount(account.id) &&
+                          account.discount == null,
+                      textCapitalization: TextCapitalization.characters,
+                      decoration: const InputDecoration(
+                        labelText: 'Código de descuento',
+                        isDense: true,
+                      ),
+                      onSubmitted: (_) => controller.applyDiscount(
+                        account.id,
+                        _discountCode.text,
+                      ),
+                    ),
+                  ),
+                  if (account.discount == null)
+                    OutlinedButton(
+                      key: ValueKey('quick-apply-discount-${account.id}'),
+                      onPressed:
+                          locked || controller.isApplyingDiscount(account.id)
+                          ? null
+                          : () => controller.applyDiscount(
+                              account.id,
+                              _discountCode.text,
+                            ),
+                      child: Text(
+                        controller.isApplyingDiscount(account.id)
+                            ? 'Comprobando…'
+                            : 'Aplicar',
+                      ),
+                    )
+                  else
+                    TextButton.icon(
+                      key: ValueKey('quick-remove-discount-${account.id}'),
+                      onPressed: locked
+                          ? null
+                          : () => controller.removeDiscount(account.id),
+                      icon: const Icon(Icons.close, size: 18),
+                      label: const Text('Quitar descuento'),
+                    ),
+                ],
+              ),
+              if (account.discount != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 8),
+                  child: Text(
+                    'Subtotal: ${_money(controller.subtotalFor(account))} · Descuento ${account.discount!.code}: ${_money(accountDiscount(account))}',
+                    key: ValueKey('quick-discount-summary-${account.id}'),
+                  ),
+                ),
+            ],
             const Divider(),
             if (account.needsPaymentReview)
               const InventoryNotice(
@@ -674,6 +751,7 @@ class _QuickAccountCardState extends State<_QuickAccountCard> {
                     key: ValueKey('quick-register-${account.id}'),
                     onPressed:
                         locked ||
+                            controller.isApplyingDiscount(account.id) ||
                             controller.loadError != null ||
                             account.needsPaymentReview ||
                             (account.paymentMode == 'single' &&
@@ -948,6 +1026,9 @@ class _QuickLineEditorState extends State<_QuickLineEditor> {
   @override
   void didUpdateWidget(covariant _QuickLineEditor oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.data != widget.data && _productFocus.hasFocus) {
+      _resetHighlightWhenReady();
+    }
     if (widget.productFocusRequest != oldWidget.productFocusRequest) {
       _focusProductWhenReady();
     }
@@ -978,6 +1059,7 @@ class _QuickLineEditorState extends State<_QuickLineEditor> {
   }
 
   void _productChanged(String query) {
+    _resetHighlightWhenReady();
     final selected = _productFor(widget.line.productId);
     if (selected != null && query != selected.name) {
       widget.onChanged(
@@ -989,6 +1071,19 @@ class _QuickLineEditorState extends State<_QuickLineEditor> {
         ),
       );
     }
+  }
+
+  // RawAutocomplete carries the arrow index across searches. Reset it after
+  // the field listener has installed the new results, including after a sale
+  // in a different account has exhausted one of the previous choices.
+  void _resetHighlightWhenReady() {
+    scheduleMicrotask(() {
+      if (!mounted || widget.locked || !_productFocus.hasFocus) return;
+      final field = _productFocus.context;
+      if (field != null) {
+        Actions.maybeInvoke(field, const AutocompleteFirstOptionIntent());
+      }
+    });
   }
 
   void _selected(CatalogProduct candidate) {
@@ -1042,6 +1137,30 @@ class _QuickLineEditorState extends State<_QuickLineEditor> {
       .replaceAll('é', 'e')
       .replaceAll(RegExp(r'[^a-z0-9]'), '');
 
+  // Flutter retains the iterable until the query changes. Resolve the current
+  // stock on iteration so Enter, arrows and the rendered list see the same rows.
+  Iterable<CatalogProduct> _matchingProducts(String query) sync* {
+    if (widget.locked) return;
+    final value = query.trim().toLowerCase();
+    final bulk = _bulkSearch(value);
+    for (final item in widget.data.availableProducts) {
+      if (item.isVariablePrice &&
+          widget.account.lines.any(
+            (other) => other.id != widget.line.id && other.productId == item.id,
+          )) {
+        continue;
+      }
+      if (value.isEmpty ||
+          item.name.toLowerCase().contains(value) ||
+          (item.isVariablePrice &&
+              bulk.isNotEmpty &&
+              _bulkSearch(item.name).contains(bulk)) ||
+          (item.sku?.toLowerCase().contains(value) ?? false)) {
+        yield item;
+      }
+    }
+  }
+
   KeyEventResult _selectFirstProductOnTab(FocusNode node, KeyEvent event) {
     final keyboard = HardwareKeyboard.instance;
     if (event is! KeyDownEvent ||
@@ -1062,7 +1181,10 @@ class _QuickLineEditorState extends State<_QuickLineEditor> {
     if (selected != null && _product.text == selected.name) {
       return KeyEventResult.ignored;
     }
-    options.onSelected(options.rows.first);
+    // The overlay can still show the previous keystroke until the next frame.
+    final first = _matchingProducts(_product.text).firstOrNull;
+    if (first == null) return KeyEventResult.ignored;
+    options.onSelected(first);
     return KeyEventResult.handled;
   }
 
@@ -1075,25 +1197,7 @@ class _QuickLineEditorState extends State<_QuickLineEditor> {
       textEditingController: _product,
       focusNode: _productFocus,
       displayStringForOption: (item) => item.name,
-      optionsBuilder: (query) {
-        if (widget.locked) return const Iterable<CatalogProduct>.empty();
-        final value = query.text.trim().toLowerCase();
-        return widget.data.availableProducts.where(
-          (item) =>
-              !(item.isVariablePrice &&
-                  widget.account.lines.any(
-                    (other) =>
-                        other.id != widget.line.id &&
-                        other.productId == item.id,
-                  )) &&
-              (value.isEmpty ||
-                  item.name.toLowerCase().contains(value) ||
-                  (item.isVariablePrice &&
-                      _bulkSearch(value).isNotEmpty &&
-                      _bulkSearch(item.name).contains(_bulkSearch(value))) ||
-                  (item.sku?.toLowerCase().contains(value) ?? false)),
-        );
-      },
+      optionsBuilder: (query) => _matchingProducts(query.text),
       onSelected: _selected,
       fieldViewBuilder: (context, textController, focusNode, submit) => Focus(
         canRequestFocus: false,
@@ -1117,17 +1221,13 @@ class _QuickLineEditorState extends State<_QuickLineEditor> {
           onChanged: _productChanged,
           textInputAction: TextInputAction.done,
           onEditingComplete: () {},
-          onSubmitted: (_) => submit(),
+          onSubmitted: (query) {
+            if (_matchingProducts(query).isNotEmpty) submit();
+          },
         ),
       ),
       optionsViewBuilder: (context, select, options) {
-        final available = {
-          for (final p in widget.data.availableProducts) p.id: p,
-        };
-        final rows = options
-            .map((p) => available[p.id])
-            .whereType<CatalogProduct>()
-            .toList();
+        final rows = options.toList();
         if (rows.isEmpty) return const SizedBox.shrink();
         return Align(
           alignment: Alignment.topLeft,
@@ -1143,7 +1243,7 @@ class _QuickLineEditorState extends State<_QuickLineEditor> {
                 key: _productOptionsKey,
                 lineId: line.id,
                 rows: rows,
-                highlightedProductId: options
+                highlightedProductId: rows
                     .elementAtOrNull(AutocompleteHighlightedOption.of(context))
                     ?.id,
                 availability: _availability,
@@ -1192,6 +1292,7 @@ class _QuickLineEditorState extends State<_QuickLineEditor> {
             useVoucher: line.useVoucher,
             voucherMinor: line.voucherMinor,
             voucherPeriodId: line.voucherPeriodId,
+            discountMinor: line.discountMinor,
           ),
         ),
       ),
@@ -1235,6 +1336,7 @@ class _QuickLineEditorState extends State<_QuickLineEditor> {
             useVoucher: line.useVoucher,
             voucherMinor: line.voucherMinor,
             voucherPeriodId: line.voucherPeriodId,
+            discountMinor: line.discountMinor,
           ),
         );
       },
@@ -1290,8 +1392,12 @@ class _QuickLineEditorState extends State<_QuickLineEditor> {
               'Usar bono · Cubierto: ${inventoryMoney(line.voucherMinor, widget.profile)}',
             ),
             value: line.useVoucher,
+            subtitle: widget.account.discount == null
+                ? null
+                : const Text('Quita el código de descuento para usar el bono.'),
             onChanged:
                 widget.locked ||
+                    widget.account.discount != null ||
                     (!line.useVoucher &&
                         (member?.voucherRemainingMinor ?? 0) <= 0)
                 ? null

@@ -137,6 +137,28 @@ void main() {
       .focusNode
       .hasFocus;
 
+  DropdownButton<String> dropdown(WidgetTester tester, String prefix) =>
+      tester.widget<DropdownButton<String>>(
+        find.descendant(
+          of: keyed(prefix),
+          matching: find.byWidgetPredicate(
+            (widget) => widget is DropdownButton<String>,
+          ),
+        ),
+      );
+
+  Future<void> focusCategoryByTab(WidgetTester tester) async {
+    final paid = find.byKey(const Key('intake-paid'));
+    await tester.ensureVisible(paid);
+    await tester.showKeyboard(paid);
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.pumpAndSettle();
+    expect(dropdown(tester, 'intake-category-').focusNode!.hasFocus, isTrue);
+  }
+
   Future<void> addShortcut(WidgetTester tester) async {
     await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
     await tester.sendKeyEvent(LogicalKeyboardKey.keyJ);
@@ -288,6 +310,108 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'Enter product connects the selected quantity for immediate keyboard replacement',
+    (tester) async {
+      store.products.add(
+        const CatalogProduct(
+          id: 'keyboard-water',
+          name: 'Agua sintética de teclado',
+          sku: 'KEY-WATER',
+          categoryId: 'food',
+          listPriceMinor: 10000,
+        ),
+      );
+      await open(tester);
+      await enter(tester, 'intake-quantity', '12');
+      await enter(tester, 'intake-name', 'KEY-WATER');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      final quantity = find.byKey(const Key('intake-quantity'));
+      expect(focused(tester, quantity), isTrue);
+      expect(tester.testTextInput.hasAnyClients, isTrue);
+      expect(
+        tester.testTextInput.setClientArgs!['inputType']['name'],
+        'TextInputType.number',
+      );
+      final keyboardValue = TextEditingValue.fromJSON(
+        tester.testTextInput.editingState!,
+      );
+      expect(keyboardValue.text, '12');
+      expect(
+        keyboardValue.selection,
+        const TextSelection(baseOffset: 0, extentOffset: 2),
+      );
+      final replacement = keyboardValue.text.replaceRange(
+        keyboardValue.selection.start,
+        keyboardValue.selection.end,
+        '5',
+      );
+      // Send typing to the existing input client without tapping or reconnecting it.
+      tester.testTextInput.updateEditingValue(
+        TextEditingValue(
+          text: replacement,
+          selection: TextSelection.collapsed(
+            offset: keyboardValue.selection.start + 1,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(value(tester, 'intake-quantity'), '5');
+      expect(value(tester, 'intake-name'), 'Agua sintética de teclado');
+      expect(value(tester, 'intake-sku'), 'KEY-WATER');
+      expect(focused(tester, quantity), isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pumpAndSettle();
+      expect(focused(tester, find.byKey(const Key('intake-cost'))), isTrue);
+      tester.testTextInput.enterText('650,00');
+      await tester.pumpAndSettle();
+      expect(value(tester, 'intake-quantity'), '5');
+      expect(value(tester, 'intake-cost'), '650,00');
+      expect(find.text('PVP sugerido: COP 200,00'), findsOneWidget);
+      expect(value(tester, 'intake-pvp'), '100,00');
+      expectNoPurchaseWrites();
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('category opens and changes with arrows and Enter after Tab', (
+    tester,
+  ) async {
+    await open(tester);
+    await focusCategoryByTab(tester);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pumpAndSettle();
+    expect(find.text('Artículo').last.hitTestable(), findsOneWidget);
+    expect(find.text('Evento').hitTestable(), findsNothing);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<DropdownButtonFormField<String>>(keyed('intake-category-'))
+          .initialValue,
+      'item',
+    );
+    expect(dropdown(tester, 'intake-category-').focusNode!.hasFocus, isTrue);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+    await tester.pumpAndSettle();
+    expect(find.text('Comestible').last.hitTestable(), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<DropdownButtonFormField<String>>(keyed('intake-category-'))
+          .initialValue,
+      'food',
+    );
+    expectNoPurchaseWrites();
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets(
     'purchase arrows keep the eighth option visible after reopening',
@@ -457,6 +581,11 @@ void main() {
     );
     await open(tester);
     expect(controller.formLocked, isTrue);
+    expect(dropdown(tester, 'intake-category-').onChanged, isNull);
+    expect(
+      dropdown(tester, 'intake-category-').focusNode!.canRequestFocus,
+      isFalse,
+    );
     for (final key in ['intake-quantity', 'intake-cost', 'intake-pvp']) {
       final field = find.byKey(Key(key));
       expect(tester.widget<TextFormField>(field).enabled, isFalse);
@@ -1179,8 +1308,13 @@ void main() {
       await tester.enterText(field, 'Booster');
       await tester.pumpAndSettle();
       expect(find.text('Booster sintético'), findsNothing);
-      await tap(tester, keyed('intake-category-'));
-      await tap(tester, find.text('Artículo').last);
+      await focusCategoryByTab(tester);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
       expect(
         find.textContaining('Retira los productos de otra categoría'),
         findsOneWidget,

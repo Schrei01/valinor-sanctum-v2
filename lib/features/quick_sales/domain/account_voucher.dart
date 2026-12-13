@@ -5,9 +5,15 @@ BigInt lineGross(QuickSaleLine line) =>
     BigInt.from(line.unitPriceMinor ?? 0) *
     (BigInt.tryParse(line.quantityText.trim()) ?? BigInt.zero);
 BigInt linePayable(QuickSaleLine line) =>
-    lineGross(line) - BigInt.from(line.voucherMinor);
+    lineGross(line) -
+    BigInt.from(line.voucherMinor) -
+    BigInt.from(line.discountMinor);
 BigInt accountVoucher(QuickSaleAccount account) =>
     account.lines.fold(BigInt.zero, (s, l) => s + BigInt.from(l.voucherMinor));
+BigInt accountDiscount(QuickSaleAccount account) =>
+    account.lines.fold(BigInt.zero, (s, l) => s + BigInt.from(l.discountMinor));
+BigInt accountGross(QuickSaleAccount account) =>
+    account.lines.fold(BigInt.zero, (s, l) => s + lineGross(l));
 BigInt accountPayable(QuickSaleAccount account) =>
     account.lines.fold(BigInt.zero, (s, l) => s + linePayable(l));
 
@@ -46,6 +52,7 @@ List<QuickSaleLine> allocateVoucher(
           useVoucher: line.useVoucher,
           voucherMinor: used,
           voucherPeriodId: nextPeriodId,
+          discountMinor: line.discountMinor,
         );
       })(),
   ];

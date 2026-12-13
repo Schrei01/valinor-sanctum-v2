@@ -1,4 +1,5 @@
 import 'dart:convert';
+import '../../discounts/domain/discount_store.dart';
 import '../../debtors/domain/credit_policy.dart';
 import '../../memberships/domain/membership.dart';
 import '../../inventory/domain/inventory_store.dart';
@@ -19,6 +20,7 @@ class QuickSaleLine {
     this.useVoucher = false,
     this.voucherMinor = 0,
     this.voucherPeriodId,
+    this.discountMinor = 0,
   });
   final String id;
   final String? productId;
@@ -30,6 +32,7 @@ class QuickSaleLine {
   final bool useVoucher;
   final int voucherMinor;
   final String? voucherPeriodId;
+  final int discountMinor;
   bool get isSplit => paymentParts.isNotEmpty;
   bool get hasCredit => isSplit
       ? paymentParts.any(
@@ -65,6 +68,7 @@ class QuickSaleAccount {
     this.paymentMode = 'legacy',
     this.accountPaymentOptionId,
     this.paymentSplitBasis = '',
+    this.discount,
   }) : lines = List.unmodifiable(lines);
   final String id;
   final String label;
@@ -79,6 +83,7 @@ class QuickSaleAccount {
   final String paymentMode;
   final String? accountPaymentOptionId;
   final String paymentSplitBasis;
+  final DiscountCode? discount;
   String get consumptionKey => quickConsumptionKey(lines);
   bool get isPaymentSplit =>
       paymentMode == 'split' ||
@@ -109,6 +114,7 @@ String quickConsumptionKey(List<QuickSaleLine> lines) => jsonEncode([
       l.unitPriceMinor,
       if (l.membershipDiscount) true,
       if (l.useVoucher) ['voucher', l.voucherMinor, l.voucherPeriodId],
+      if (l.discountMinor != 0) ['discount', l.discountMinor],
     ],
 ]);
 
@@ -124,6 +130,7 @@ class SaveQuickSaleAccount {
     this.paymentMode = 'legacy',
     this.accountPaymentOptionId,
     this.paymentSplitBasis = '',
+    this.discount,
   }) : lines = List.unmodifiable(lines);
   final String id;
   final String label;
@@ -135,6 +142,7 @@ class SaveQuickSaleAccount {
   final String paymentMode;
   final String? accountPaymentOptionId;
   final String paymentSplitBasis;
+  final DiscountCode? discount;
 }
 
 class QuickPaymentOption {
@@ -172,6 +180,8 @@ class PreparedQuickSale {
     this.rejectionReason,
     this.creditMinor = 0,
     this.voucherMinor = 0,
+    this.discountMinor = 0,
+    this.discountCode,
     this.customerName = '',
     this.debtorId,
   });
@@ -186,6 +196,8 @@ class PreparedQuickSale {
   final String? rejectionReason;
   final int creditMinor;
   final int voucherMinor;
+  final int discountMinor;
+  final String? discountCode;
   final String customerName;
   final String? debtorId;
 }
@@ -199,6 +211,8 @@ class QuickSaleResult {
     required this.totalCostMinor,
     this.creditMinor = 0,
     this.voucherMinor = 0,
+    this.discountMinor = 0,
+    this.discountCode,
     this.customerName = '',
     this.debtorId,
   });
@@ -209,6 +223,8 @@ class QuickSaleResult {
   final int totalCostMinor;
   final int creditMinor;
   final int voucherMinor;
+  final int discountMinor;
+  final String? discountCode;
   final String customerName;
   final String? debtorId;
 }

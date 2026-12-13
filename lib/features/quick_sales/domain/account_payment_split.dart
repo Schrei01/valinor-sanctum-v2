@@ -1,5 +1,6 @@
 import '../../../core/domain/money.dart';
 import 'quick_sales_store.dart';
+import 'account_voucher.dart';
 
 /// Current payment totals, including full-line selections and saved splits.
 Map<String, BigInt> accountPaymentTotals(QuickSaleAccount account) {
@@ -15,10 +16,7 @@ Map<String, BigInt> accountPaymentTotals(QuickSaleAccount account) {
         );
       }
     } else if (line.paymentOptionId != null) {
-      final amount =
-          BigInt.from(line.unitPriceMinor ?? 0) *
-              (BigInt.tryParse(line.quantityText.trim()) ?? BigInt.zero) -
-          BigInt.from(line.voucherMinor);
+      final amount = linePayable(line);
       totals.update(
         line.paymentOptionId!,
         (v) => v + amount,
@@ -57,10 +55,7 @@ List<QuickSaleLine> allocateAccountPayments(
         'Completa producto, cantidad y precio de todas las líneas antes de dividir la cuenta.',
       );
     }
-    remaining.add(
-      quantity * BigInt.from(line.unitPriceMinor!) -
-          BigInt.from(line.voucherMinor),
-    );
+    remaining.add(linePayable(line));
   }
   var capacity = remaining.fold(BigInt.zero, (s, v) => s + v);
   if (capacity <= BigInt.zero ||
@@ -111,8 +106,10 @@ List<QuickSaleLine> allocateAccountPayments(
         useVoucher: account.lines[i].useVoucher,
         voucherMinor: account.lines[i].voucherMinor,
         voucherPeriodId: account.lines[i].voucherPeriodId,
+        discountMinor: account.lines[i].discountMinor,
         paymentOptionId: allocated[i].isEmpty
-            ? (account.lines[i].voucherMinor > 0
+            ? (account.lines[i].voucherMinor + account.lines[i].discountMinor >
+                      0
                   ? null
                   : parts.first.paymentOptionId)
             : null,

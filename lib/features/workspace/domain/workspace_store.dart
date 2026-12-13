@@ -1,4 +1,5 @@
 import 'business_profile.dart';
+import '../../discounts/domain/discount_store.dart';
 import '../../memberships/domain/membership.dart';
 import '../../events/domain/events_store.dart';
 import '../../debtors/domain/debtors_store.dart';
@@ -40,6 +41,7 @@ class WorkspaceSession {
     this.debtorsStore,
     this.reportsStore,
     this.membershipStore,
+    this.discountsStore,
   });
   final WorkspaceStore store;
   final String databasePath;
@@ -58,4 +60,5 @@ class WorkspaceSession {
   final DebtorsStore? debtorsStore;
   final ReportsStore? reportsStore;
   final MembershipStore? membershipStore;
+  final DiscountsStore? discountsStore;
 }

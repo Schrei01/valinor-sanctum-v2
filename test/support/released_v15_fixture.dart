@@ -755,6 +755,7 @@ Future<void> _restoreV31(DatabaseExecutor db) async {
 
 /// Only empty synthetic additions are removed to exercise the released v32.
 Future<void> restoreReleasedV32ForFixture(DatabaseExecutor db) async {
+  await restoreReleasedV33ForFixture(db);
   for (final sql in DatabaseSchema.migration33Statements) {
     final name = RegExp(r'^\s*CREATE TRIGGER (\w+)').firstMatch(sql)?.group(1);
     if (name != null) await db.execute('DROP TRIGGER $name');
@@ -765,4 +766,48 @@ Future<void> restoreReleasedV32ForFixture(DatabaseExecutor db) async {
   }
   await db.delete('schema_migrations', where: 'version>=33');
   await db.execute('PRAGMA user_version=32');
+}
+
+/// Empty synthetic additions only. This is never an operational downgrade.
+Future<void> restoreReleasedV33ForFixture(DatabaseExecutor db) async {
+  final version =
+      (await db.rawQuery('PRAGMA user_version')).single.values.single as int;
+  if (version < 34) return;
+  final old = PurchaseCorrectionSchema.definitions([
+    ...DatabaseSchema.through31,
+    DatabaseSchema.migration32Statements,
+    DatabaseSchema.migration33Statements,
+  ]);
+  final additions = PurchaseCorrectionSchema.definitions([
+    DatabaseSchema.migration34Statements,
+  ]);
+  for (final entry in additions.entries) {
+    if (entry.value.trimLeft().startsWith('CREATE TRIGGER ')) {
+      await db.execute('DROP TRIGGER IF EXISTS ${entry.key}');
+    } else if (entry.value.trimLeft().startsWith('CREATE VIEW ')) {
+      await db.execute('DROP VIEW IF EXISTS ${entry.key}');
+    }
+  }
+  for (final table in [
+    'sale_discount_redemptions',
+    'sale_discount_plans',
+    'discount_codes',
+    'admin_credentials',
+  ]) {
+    expect(await db.query(table), isEmpty);
+    await db.execute('DROP TABLE $table');
+  }
+  for (final entry in old.entries) {
+    if (additions.containsKey(entry.key) &&
+        (entry.value.trimLeft().startsWith('CREATE TRIGGER ') ||
+            entry.value.trimLeft().startsWith('CREATE VIEW '))) {
+      await db.execute(entry.value);
+    }
+  }
+  await db.execute('ALTER TABLE quick_sales_lines DROP COLUMN discount_minor');
+  await db.execute(
+    'ALTER TABLE quick_sales_accounts DROP COLUMN discount_json',
+  );
+  await db.delete('schema_migrations', where: 'version>=34');
+  await db.execute('PRAGMA user_version=33');
 }

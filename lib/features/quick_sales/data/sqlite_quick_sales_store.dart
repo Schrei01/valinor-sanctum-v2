@@ -1,4 +1,6 @@
 import 'dart:convert';
+import '../../discounts/domain/discount_store.dart';
+import '../../discounts/data/sqlite_sale_discounts.dart';
 import '../../debtors/data/sqlite_credit_policy.dart';
 import '../domain/account_voucher.dart';
 import '../../memberships/data/sqlite_membership_voucher_store.dart';
@@ -239,13 +241,31 @@ AND l.class='asset' AND l.role='cash' ORDER BY c.name COLLATE NOCASE,c.id
                         as List))
             v['lineId'] as String: v['amountMinor'] as int,
         };
-        if (payload['version'] == 4) {
+        final discountPlans = (payload['discountMinor'] as int? ?? 0) == 0
+            ? <Map<String, Object?>>[]
+            : await txn.query(
+                'sale_discount_plans',
+                where: 'request_id=?',
+                whereArgs: [row['command_id']],
+              );
+        final discounts = {
+          for (final d
+              in (discountPlans.isEmpty
+                  ? []
+                  : jsonDecode(
+                          discountPlans.single['allocations_json'] as String,
+                        )
+                        as List))
+            d['lineId'] as String: d['amountMinor'] as int,
+        };
+        if (payload['version'] == 4 || payload['version'] == 5) {
           for (final line
               in (payload['lines'] as List).cast<Map<String, dynamic>>()) {
             final parts = splitFacts.where(
               (f) => f['source_line_id'] == line['lineId'],
             );
             final bonus = vouchers[line['lineId']] ?? 0;
+            final discount = discounts[line['lineId']] ?? 0;
             final breakdown = <String, int>{};
             for (final part in parts) {
               final label = part['payment_option_label_snapshot'] as String;
@@ -255,21 +275,22 @@ AND l.class='asset' AND l.role='cash' ORDER BY c.name COLLATE NOCASE,c.id
                 ifAbsent: () => part['total_minor'] as int,
               );
             }
-            if (bonus > 0) {
-              final debt = (breakdown['Deudas'] ?? 0) - bonus;
+            if (bonus + discount > 0) {
+              final debt = (breakdown['Deudas'] ?? 0) - bonus - discount;
               if (debt == 0) {
                 breakdown.remove('Deudas');
               } else {
                 breakdown['Deudas'] = debt;
               }
-              breakdown['Bono'] = bonus;
+              if (bonus > 0) breakdown['Bono'] = bonus;
+              if (discount > 0) breakdown['Descuento'] = discount;
             }
             facts.add({
               'product_name_snapshot': line['productName'],
               'quantity': line['quantity'],
               'unit_price_minor': line['unitPriceMinor'],
-              'total_minor': line['totalMinor'],
-              'payment_option_label_snapshot': bonus > 0
+              'total_minor': (line['totalMinor'] as int) - discount,
+              'payment_option_label_snapshot': bonus + discount > 0
                   ? breakdown.keys.join(' / ')
                   : 'Dividido',
               'payment_breakdown': breakdown,
@@ -282,9 +303,13 @@ AND l.class='asset' AND l.role='cash' ORDER BY c.name COLLATE NOCASE,c.id
             commandId: row['command_id'] as String,
             label: payload['label'] as String,
             soldAtUtc: DateTime.parse(row['occurred_at_utc'] as String).toUtc(),
-            result: SqliteMembershipVoucherStore.visible(
-              _prior(logged, row['canonical_payload'] as String),
-              (payload['voucherMinor'] as int?) ?? 0,
+            result: SqliteSaleDiscounts.visible(
+              SqliteMembershipVoucherStore.visible(
+                _prior(logged, row['canonical_payload'] as String),
+                (payload['voucherMinor'] as int?) ?? 0,
+              ),
+              (payload['discountMinor'] as int?) ?? 0,
+              payload['discountCode'] as String?,
             ),
             lines: facts
                 .map(
@@ -371,8 +396,20 @@ GROUP BY debtor.id ORDER BY debtor.name COLLATE NOCASE,debtor.id''',
       );
     }
     final seen = <String>{};
+    if (input.discount != null &&
+        input.lines.any((l) => l.useVoucher || l.voucherMinor > 0)) {
+      throw const QuickSalesValidationException(
+        'Usa un código de descuento o el bono de membresía en esta cuenta.',
+      );
+    }
     for (final line in input.lines) {
       _id(line.id);
+      if (line.discountMinor < 0 ||
+          (input.discount == null && line.discountMinor != 0)) {
+        throw const QuickSalesValidationException(
+          'Revisa el descuento de la cuenta.',
+        );
+      }
       if (line.voucherMinor < 0 ||
           (!line.useVoucher && line.voucherMinor != 0)) {
         throw const QuickSalesValidationException(
@@ -463,6 +500,8 @@ GROUP BY debtor.id ORDER BY debtor.name COLLATE NOCASE,debtor.id''',
             old.paymentMode == input.paymentMode &&
             old.accountPaymentOptionId == input.accountPaymentOptionId &&
             old.paymentSplitBasis == input.paymentSplitBasis &&
+            jsonEncode(old.discount?.toJson()) ==
+                jsonEncode(input.discount?.toJson()) &&
             _sameLines(old.lines, input.lines)) {
           return old;
         }
@@ -491,6 +530,9 @@ GROUP BY debtor.id ORDER BY debtor.name COLLATE NOCASE,debtor.id''',
           'payment_mode': input.paymentMode,
           'account_payment_option_id': input.accountPaymentOptionId,
           'payment_split_basis': input.paymentSplitBasis,
+          'discount_json': input.discount == null
+              ? null
+              : jsonEncode(input.discount!.toJson()),
           'revision': revision,
           'status': 'open',
           'updated_at_utc': now.toIso8601String(),
@@ -506,6 +548,9 @@ GROUP BY debtor.id ORDER BY debtor.name COLLATE NOCASE,debtor.id''',
             'payment_mode': input.paymentMode,
             'account_payment_option_id': input.accountPaymentOptionId,
             'payment_split_basis': input.paymentSplitBasis,
+            'discount_json': input.discount == null
+                ? null
+                : jsonEncode(input.discount!.toJson()),
             'revision': revision,
             'updated_at_utc': now.toIso8601String(),
           },
@@ -522,7 +567,7 @@ GROUP BY debtor.id ORDER BY debtor.name COLLATE NOCASE,debtor.id''',
         final line = input.lines[i];
         final storedParts = _storedParts(line);
         final neutralVoucherLine =
-            input.lines.any((l) => l.voucherMinor > 0) &&
+            input.lines.any((l) => l.voucherMinor + l.discountMinor > 0) &&
             input.paymentMode == 'single' &&
             input.accountPaymentOptionId == null &&
             lineGross(line) == BigInt.zero;
@@ -533,6 +578,7 @@ GROUP BY debtor.id ORDER BY debtor.name COLLATE NOCASE,debtor.id''',
           'product_id': line.productId,
           'quantity_text': line.quantityText,
           'unit_price_minor': line.unitPriceMinor,
+          'discount_minor': line.discountMinor,
           if (line.membershipDiscount) 'membership_discount': 1,
           if (line.useVoucher || line.voucherMinor > 0) ...{
             'voucher_selected': line.useVoucher ? 1 : 0,
@@ -543,13 +589,13 @@ GROUP BY debtor.id ORDER BY debtor.name COLLATE NOCASE,debtor.id''',
             storedParts.map((p) => p.toJson()).toList(),
           ),
           'payment_option_id':
-              line.voucherMinor > 0 ||
+              line.voucherMinor + line.discountMinor > 0 ||
                   line.paymentOptionId == QuickPaymentOption.creditId
               ? null
               : line.paymentOptionId,
           'is_credit':
               neutralVoucherLine ||
-                  line.voucherMinor == 0 &&
+                  line.voucherMinor + line.discountMinor == 0 &&
                       line.paymentOptionId == QuickPaymentOption.creditId
               ? 1
               : 0,
@@ -563,6 +609,7 @@ GROUP BY debtor.id ORDER BY debtor.name COLLATE NOCASE,debtor.id''',
         paymentMode: input.paymentMode,
         accountPaymentOptionId: input.accountPaymentOptionId,
         paymentSplitBasis: input.paymentSplitBasis,
+        discount: input.discount,
         revision: revision,
         status: 'open',
         updatedAtUtc: now,
@@ -675,13 +722,14 @@ GROUP BY debtor.id ORDER BY debtor.name COLLATE NOCASE,debtor.id''',
         commandId,
         occurredAtUtc,
       );
+      await SqliteSaleDiscounts.prepare(txn, account, commandId, occurredAtUtc);
       await SqliteMembershipStore.prepareSale(
         txn,
         account,
         commandId,
         occurredAtUtc,
       );
-      if (account.lines.any((l) => l.voucherMinor > 0)) {
+      if (account.lines.any((l) => l.voucherMinor + l.discountMinor > 0)) {
         final settlement = await _account(txn, rows.single, settlement: true);
         return _prepareSplit(
           txn,
@@ -852,7 +900,27 @@ GROUP BY debtor.id ORDER BY debtor.name COLLATE NOCASE,debtor.id''',
           raw,
           synthetic: synthetic,
         );
-        return SqliteMembershipVoucherStore.visible(raw, voucher);
+        final discount = await SqliteSaleDiscounts.settle(
+          _database,
+          txn,
+          commandId,
+          raw,
+          synthetic: synthetic,
+        );
+        final requests = await txn.query(
+          'quick_sale_requests',
+          columns: ['canonical_payload'],
+          where: 'command_id=?',
+          whereArgs: [commandId],
+        );
+        final payload =
+            jsonDecode(requests.single['canonical_payload'] as String)
+                as Map<String, dynamic>;
+        return SqliteSaleDiscounts.visible(
+          SqliteMembershipVoucherStore.visible(raw, voucher),
+          discount,
+          payload['discountCode'] as String?,
+        );
       }, exclusive: true);
     } on SalesValidationException catch (e) {
       await _reject(commandId, e.message);
@@ -885,18 +953,20 @@ GROUP BY debtor.id ORDER BY debtor.name COLLATE NOCASE,debtor.id''',
       whereArgs: [commandId],
     );
     if (logged.isNotEmpty) return _prior(logged.single, canonical);
+    await SqliteSaleDiscounts.validatePrepared(txn, commandId);
     if (request['status'] != 'prepared') {
       throw const QuickSalesValidationException(
         'Esta venta fue rechazada o descartada. Libera la cuenta para corregirla.',
       );
     }
     final payload = jsonDecode(canonical) as Map<String, dynamic>;
-    final splitCheckout = payload['version'] == 4;
+    final splitCheckout = payload['version'] == 4 || payload['version'] == 5;
+    final discountMinor = payload['discountMinor'] as int? ?? 0;
     final creditCheckout =
         payload['version'] == 2 || payload['version'] == 3 || splitCheckout;
     final registeredCheckout =
         payload['version'] == 3 ||
-        (splitCheckout && (payload['creditMinor'] as int) > 0);
+        (splitCheckout && (payload['creditMinor'] as int) > discountMinor);
     final profile = await _profile(txn);
     final accounts = await txn.query(
       'quick_sales_accounts',
@@ -937,14 +1007,12 @@ GROUP BY debtor.id ORDER BY debtor.name COLLATE NOCASE,debtor.id''',
     if (creditCheckout) {
       final newCredit =
           (payload['creditMinor'] as int) -
-          (payload['voucherMinor'] as int? ?? 0);
+          (payload['voucherMinor'] as int? ?? 0) -
+          discountMinor;
       if (registeredCheckout && newCredit > 0) {
         await _checkPersonCredit(txn, payload['debtorId'] as String);
       }
-      await _checkCreditCapacity(
-        txn,
-        BigInt.from(payload['creditMinor'] as int),
-      );
+      await _checkCreditCapacity(txn, BigInt.from(newCredit));
     }
     for (final line in lines) {
       final current = creditCheckout && line['isCredit'] == true
@@ -1308,15 +1376,16 @@ GROUP BY debtor.id ORDER BY debtor.name COLLATE NOCASE,debtor.id''',
     }
     final totalMinor = _int(total, 'Total de venta'),
         creditMinor = _int(credit, 'Total de deuda');
+    final discountMinor = account.lines.fold(0, (n, l) => n + l.discountMinor);
     if (totalMinor <= 0) {
       throw const QuickSalesValidationException(
         'El total de venta debe ser positivo.',
       );
     }
-    final customer = creditMinor > 0
+    final customer = creditMinor > discountMinor
         ? account.customerName.trim()
         : 'Consumidor final';
-    if (creditMinor > 0) {
+    if (creditMinor > discountMinor) {
       if (account.debtorId == null || customer.isEmpty) {
         throw const QuickSalesValidationException(
           'Asigna la cuenta a una persona registrada en Deudores.',
@@ -1334,11 +1403,12 @@ GROUP BY debtor.id ORDER BY debtor.name COLLATE NOCASE,debtor.id''',
           'Asigna la cuenta a una persona registrada en Deudores.',
         );
       }
-      final newCredit = credit - accountVoucher(account);
+      final newCredit =
+          credit - accountVoucher(account) - BigInt.from(discountMinor);
       if (newCredit > BigInt.zero) {
         await _checkPersonCredit(txn, account.debtorId!);
       }
-      await _checkCreditCapacity(txn, credit);
+      await _checkCreditCapacity(txn, newCredit);
     }
     final now = DateTime.now().toUtc().toIso8601String();
     final row = <String, Object?>{
@@ -1346,7 +1416,11 @@ GROUP BY debtor.id ORDER BY debtor.name COLLATE NOCASE,debtor.id''',
       'account_id': account.id,
       'account_revision': account.revision,
       'canonical_payload': jsonEncode({
-        'version': 4,
+        'version': discountMinor > 0 ? 5 : 4,
+        if (discountMinor > 0) ...{
+          'discountMinor': discountMinor,
+          'discountCode': account.discount!.code,
+        },
         if (accountVoucher(account) > BigInt.zero)
           'voucherMinor': accountVoucher(account).toInt(),
         'profileId': profile.profileId,
@@ -1358,7 +1432,7 @@ GROUP BY debtor.id ORDER BY debtor.name COLLATE NOCASE,debtor.id''',
         'creditMinor': creditMinor,
         'paidMinor': _int(total - credit, 'Total pagado'),
         'customerName': customer,
-        'debtorId': creditMinor > 0 ? account.debtorId : null,
+        'debtorId': creditMinor > discountMinor ? account.debtorId : null,
         'lines': lines,
         'tenders': tenders,
       }),
@@ -1624,6 +1698,12 @@ WHERE line.account_id='system:legacy-customer-receivables'
       paymentMode: row['payment_mode'] as String,
       accountPaymentOptionId: row['account_payment_option_id'] as String?,
       paymentSplitBasis: row['payment_split_basis'] as String,
+      discount: row['discount_json'] == null
+          ? null
+          : DiscountCode.fromJson(
+              jsonDecode(row['discount_json'] as String)
+                  as Map<String, dynamic>,
+            ),
       revision: row['revision'] as int,
       status: row['status'] as String,
       updatedAtUtc: DateTime.parse(row['updated_at_utc'] as String).toUtc(),
@@ -1643,14 +1723,18 @@ WHERE line.account_id='system:legacy-customer-receivables'
       accountId: row['account_id'] as String,
       accountRevision: row['account_revision'] as int,
       label: p['label'] as String,
-      totalMinor: p['totalMinor'] as int,
+      totalMinor: (p['totalMinor'] as int) - (p['discountMinor'] as int? ?? 0),
       occurredAtUtc: DateTime.parse(row['occurred_at_utc'] as String).toUtc(),
       preparedAtUtc: DateTime.parse(row['prepared_at_utc'] as String).toUtc(),
       status: row['status'] as String,
       rejectionReason: row['rejection_reason'] as String?,
       creditMinor:
-          (p['creditMinor'] as int? ?? 0) - (p['voucherMinor'] as int? ?? 0),
+          (p['creditMinor'] as int? ?? 0) -
+          (p['voucherMinor'] as int? ?? 0) -
+          (p['discountMinor'] as int? ?? 0),
       voucherMinor: p['voucherMinor'] as int? ?? 0,
+      discountMinor: p['discountMinor'] as int? ?? 0,
+      discountCode: p['discountCode'] as String?,
       customerName: p['customerName'] as String? ?? '',
       debtorId: p['debtorId'] as String?,
     );
@@ -1681,7 +1765,8 @@ WHERE line.account_id='system:legacy-customer-receivables'
   }
 
   static List<QuickLinePaymentPart> _storedParts(QuickSaleLine line) {
-    if (line.voucherMinor == 0) return line.paymentParts;
+    final allowance = line.voucherMinor + line.discountMinor;
+    if (allowance == 0) return line.paymentParts;
     final parts = <String, int>{};
     if (line.isSplit) {
       for (final p in line.paymentParts) {
@@ -1693,8 +1778,8 @@ WHERE line.account_id='system:legacy-customer-receivables'
     }
     parts.update(
       QuickPaymentOption.creditId,
-      (v) => v + line.voucherMinor,
-      ifAbsent: () => line.voucherMinor,
+      (v) => v + allowance,
+      ifAbsent: () => allowance,
     );
     return [
       for (final p in parts.entries) QuickLinePaymentPart(p.key, p.value),
@@ -1707,6 +1792,8 @@ WHERE line.account_id='system:legacy-customer-receivables'
     bool settlement = false,
   }) {
     final voucher = l['voucher_minor'] as int? ?? 0;
+    final discount = l['discount_minor'] as int? ?? 0;
+    final allowance = voucher + discount;
     var parts = (jsonDecode(l['payment_split_json'] as String) as List)
         .map(
           (p) => QuickLinePaymentPart(
@@ -1718,16 +1805,16 @@ WHERE line.account_id='system:legacy-customer-receivables'
     String? option = l['is_credit'] == 1
         ? QuickPaymentOption.creditId
         : l['payment_option_id'] as String?;
-    if (voucher > 0 && !settlement) {
+    if (allowance > 0 && !settlement) {
       parts = [
         for (final p in parts)
           if (p.paymentOptionId != QuickPaymentOption.creditId ||
-              p.amountMinor > voucher)
+              p.amountMinor > allowance)
             QuickLinePaymentPart(
               p.paymentOptionId,
               p.amountMinor -
                   (p.paymentOptionId == QuickPaymentOption.creditId
-                      ? voucher
+                      ? allowance
                       : 0),
             ),
       ];
@@ -1750,6 +1837,7 @@ WHERE line.account_id='system:legacy-customer-receivables'
       membershipDiscount: l['membership_discount'] == 1,
       useVoucher: l['voucher_selected'] == 1,
       voucherMinor: voucher,
+      discountMinor: discount,
       voucherPeriodId: l['voucher_period_id'] as String?,
       paymentParts: parts,
       paymentOptionId: option,
@@ -1768,6 +1856,7 @@ WHERE line.account_id='system:legacy-customer-receivables'
             a[i].membershipDiscount == b[i].membershipDiscount &&
             a[i].useVoucher == b[i].useVoucher &&
             a[i].voucherMinor == b[i].voucherMinor &&
+            a[i].discountMinor == b[i].discountMinor &&
             a[i].voucherPeriodId == b[i].voucherPeriodId &&
             a[i].paymentOptionId == b[i].paymentOptionId &&
             jsonEncode(a[i].paymentParts.map((p) => p.toJson()).toList()) ==

@@ -5,6 +5,7 @@ import 'package:valinor_sanctum_2/features/debtors/domain/debtors_store.dart';
 
 import 'package:valinor_sanctum_2/features/inventory/domain/inventory_store.dart';
 import 'package:valinor_sanctum_2/features/quick_sales/domain/quick_sales_store.dart';
+import 'package:valinor_sanctum_2/features/quick_sales/domain/account_voucher.dart';
 
 class FakeQuickSalesStore implements QuickSalesStore {
   final memberships = <Membership>[];
@@ -132,6 +133,7 @@ class FakeQuickSalesStore implements QuickSalesStore {
     input.paymentMode,
     input.accountPaymentOptionId,
     input.paymentSplitBasis,
+    input.discount?.toJson(),
     for (final line in input.lines)
       [
         line.id,
@@ -140,6 +142,7 @@ class FakeQuickSalesStore implements QuickSalesStore {
         line.unitPriceMinor,
         line.paymentOptionId,
         line.paymentParts.map((p) => p.toJson()).toList(),
+        line.discountMinor,
       ],
   ]);
 
@@ -164,6 +167,7 @@ class FakeQuickSalesStore implements QuickSalesStore {
         label: input.label,
         customerName: input.customerName,
         debtorId: input.debtorId,
+        discount: input.discount,
         paymentMode: input.paymentMode,
         accountPaymentOptionId: input.accountPaymentOptionId,
         paymentSplitBasis: input.paymentSplitBasis,
@@ -211,14 +215,16 @@ class FakeQuickSalesStore implements QuickSalesStore {
       (line) =>
           line.productId == null ||
           (int.tryParse(line.quantityText) ?? 0) <= 0 ||
-          line.paymentOptionId == null,
+          (line.paymentOptionId == null && linePayable(line) > BigInt.zero),
     )) {
       throw const QuickSalesValidationException(
         'Selecciona producto, cantidad y forma de pago en cada línea.',
       );
     }
     final hasCredit = account.lines.any(
-      (line) => line.paymentOptionId == QuickPaymentOption.creditId,
+      (line) =>
+          line.paymentOptionId == QuickPaymentOption.creditId &&
+          linePayable(line) > BigInt.zero,
     );
     if (hasCredit &&
         (account.debtorId == null || account.customerName.trim().isEmpty)) {
@@ -228,21 +234,15 @@ class FakeQuickSalesStore implements QuickSalesStore {
     }
     final credit = account.lines
         .where((line) => line.paymentOptionId == QuickPaymentOption.creditId)
-        .fold(
-          0,
-          (sum, line) =>
-              sum + line.unitPriceMinor! * int.parse(line.quantityText),
-        );
+        .fold(0, (sum, line) => sum + linePayable(line).toInt());
     final prepared = PreparedQuickSale(
       commandId: commandId,
       accountId: accountId,
       accountRevision: expectedRevision,
       label: account.label,
-      totalMinor: account.lines.fold(
-        0,
-        (sum, line) =>
-            sum + line.unitPriceMinor! * int.parse(line.quantityText),
-      ),
+      totalMinor: (accountGross(account) - accountDiscount(account)).toInt(),
+      discountMinor: accountDiscount(account).toInt(),
+      discountCode: account.discount?.code,
       creditMinor: credit,
       customerName: hasCredit ? account.customerName.trim() : '',
       debtorId: hasCredit ? account.debtorId : null,
@@ -272,6 +272,8 @@ class FakeQuickSalesStore implements QuickSalesStore {
             label: prepared.label,
             totalMinor: prepared.totalMinor,
             creditMinor: prepared.creditMinor,
+            discountMinor: prepared.discountMinor,
+            discountCode: prepared.discountCode,
             customerName: prepared.customerName,
             debtorId: prepared.debtorId,
             occurredAtUtc: prepared.occurredAtUtc,
@@ -295,20 +297,22 @@ class FakeQuickSalesStore implements QuickSalesStore {
       totalMinor: prepared.totalMinor,
       totalCostMinor: 100000,
       creditMinor: prepared.creditMinor,
+      discountMinor: prepared.discountMinor,
+      discountCode: prepared.discountCode,
       customerName: prepared.customerName,
       debtorId: prepared.debtorId,
     );
     _results[commandId] = result;
     for (final line in account.lines) {
       final quantity = int.parse(line.quantityText);
-      final amount = quantity * line.unitPriceMinor!;
+      final amount = linePayable(line).toInt();
       if (line.paymentOptionId == QuickPaymentOption.creditId) {
         customerDebts.update(
           prepared.customerName,
           (current) => current + amount,
           ifAbsent: () => amount,
         );
-      } else {
+      } else if (amount > 0) {
         final option = options.firstWhere(
           (item) => item.id == line.paymentOptionId,
         );
@@ -352,9 +356,11 @@ class FakeQuickSalesStore implements QuickSalesStore {
               quantity: int.parse(line.quantityText),
               unitPriceMinor: line.unitPriceMinor!,
               totalMinor: int.parse(line.quantityText) * line.unitPriceMinor!,
-              paymentLabel: options
-                  .firstWhere((item) => item.id == line.paymentOptionId)
-                  .label,
+              paymentLabel: linePayable(line) == BigInt.zero
+                  ? 'Descuento'
+                  : options
+                        .firstWhere((item) => item.id == line.paymentOptionId)
+                        .label,
               isCredit: line.paymentOptionId == QuickPaymentOption.creditId,
             ),
         ],
@@ -384,6 +390,7 @@ class FakeQuickSalesStore implements QuickSalesStore {
         paymentMode: account.paymentMode,
         accountPaymentOptionId: account.accountPaymentOptionId,
         paymentSplitBasis: account.paymentSplitBasis,
+        discount: account.discount,
         revision: account.revision + 1,
         status: 'open',
         updatedAtUtc: account.updatedAtUtc,

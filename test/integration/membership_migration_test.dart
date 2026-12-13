@@ -106,12 +106,19 @@ void main() {
                 expect(row.remove('purchase_correction_line_id'), isNull);
               }
             }
-            if (t == 'quick_sales_lines' && fromVersion < 29) {
+            if (t == 'quick_sales_lines') {
               for (final row in rows) {
+                expect(row.remove('discount_minor'), 0);
+                if (fromVersion >= 29) continue;
                 if (fromVersion == 27) row.remove('membership_discount');
                 row.remove('voucher_selected');
                 row.remove('voucher_minor');
                 row.remove('voucher_period_id');
+              }
+            }
+            if (t == 'quick_sales_accounts') {
+              for (final row in rows) {
+                expect(row.remove('discount_json'), isNull);
               }
             }
             expect(canonical(rows), snapshots[t], reason: t);

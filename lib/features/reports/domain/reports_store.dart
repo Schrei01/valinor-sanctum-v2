@@ -139,6 +139,7 @@ class ReportSaleLine {
     required this.creditMinor,
     required this.isEvent,
     this.voucherMinor = 0,
+    this.discountMinor = 0,
   });
   final String id,
       documentId,
@@ -156,6 +157,7 @@ class ReportSaleLine {
       creditMinor;
   final bool isEvent;
   final int voucherMinor;
+  final int discountMinor;
   int get marginMinor =>
       reportMinor(BigInt.from(salesMinor) - BigInt.from(costMinor));
 }
@@ -181,12 +183,16 @@ class ReportItem {
       if (sale.transferMinor > 0) 'Transferencia',
       if (sale.creditMinor > 0) 'Deudas',
       if (sale.voucherMinor > 0) 'Bono',
+      if (sale.discountMinor > 0) 'Descuento',
       if (BigInt.from(sale.salesMinor) >
           BigInt.from(sale.cashMinor) +
               BigInt.from(sale.transferMinor) +
               BigInt.from(sale.creditMinor))
         'Otro',
-      if (sale.salesMinor == 0 && sale.voucherMinor == 0) 'Sin cobro',
+      if (sale.salesMinor == 0 &&
+          sale.voucherMinor == 0 &&
+          sale.discountMinor == 0)
+        'Sin cobro',
     ].join(' / '),
   );
   final String id, productName, paymentMethod;
@@ -401,6 +407,7 @@ class ReportDebtorBalance {
 }
 
 class ReportsSnapshot {
+  int get discountTotalMinor => reportSum(sales.map((s) => s.discountMinor));
   int get voucherConsumptionMinor =>
       reportSum(sales.map((s) => s.voucherMinor));
   ReportsSnapshot({

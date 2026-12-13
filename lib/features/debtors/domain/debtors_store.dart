@@ -43,6 +43,7 @@ class DebtorCharge {
     this.products = const [],
     this.saleTotalMinor,
     this.isLoan = false,
+    this.discountMinor = 0,
   });
   final String receivableId, label, nameSnapshot;
   final DateTime occurredAtUtc;
@@ -60,6 +61,7 @@ class DebtorCharge {
   final List<DebtorChargeProduct> products;
   final int? saleTotalMinor;
   final bool isLoan;
+  final int discountMinor;
 }
 
 class DebtorPayment {

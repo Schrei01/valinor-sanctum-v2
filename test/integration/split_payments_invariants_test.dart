@@ -412,6 +412,7 @@ void main() {
         expect(
           {...current[i]}
             ..remove('payment_split_json')
+            ..remove('discount_minor')
             ..remove('membership_discount')
             ..remove('voucher_selected')
             ..remove('voucher_minor')
@@ -419,6 +420,7 @@ void main() {
           oldLines[i],
         );
         expect(current[i]['membership_discount'], 0);
+        expect(current[i]['discount_minor'], 0);
         expect(current[i]['payment_split_json'], '[]');
       }
       expect(

@@ -683,16 +683,22 @@ class _DebtorsPageState extends State<DebtorsPage> {
           ),
         if (charge.saleTotalMinor != null && charge.products.isNotEmpty) ...[
           const Divider(),
+          if (charge.discountMinor > 0) ...[
+            Text('Subtotal: ${_money(charge.saleTotalMinor!)}'),
+            Text('Descuento aplicado: ${_money(charge.discountMinor)}'),
+            const SizedBox(height: 8),
+          ],
           FinancialTotal(
             label: 'Total de la compra',
-            value: _money(charge.saleTotalMinor!),
+            value: _money(charge.saleTotalMinor! - charge.discountMinor),
           ),
           const SizedBox(height: 8),
           FinancialTotal(
             label: 'Valor fiado',
             value: _money(charge.originalCreditMinor),
           ),
-          if (charge.saleTotalMinor! > charge.originalCreditMinor)
+          if (charge.saleTotalMinor! - charge.discountMinor >
+              charge.originalCreditMinor)
             const Padding(
               padding: EdgeInsets.only(top: 8),
               child: Text(

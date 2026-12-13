@@ -1,4 +1,5 @@
 import 'package:flutter/services.dart';
+import '../features/discounts/presentation/administration_page.dart';
 import 'dart:async';
 import '../features/memberships/presentation/memberships_page.dart';
 import '../features/memberships/presentation/membership_alerts.dart';
@@ -39,6 +40,7 @@ const _destinations = [
   (Icons.event_outlined, 'Eventos'),
   (Icons.bar_chart_outlined, 'Reportes'),
   (Icons.card_membership_outlined, 'Membresías'),
+  (Icons.admin_panel_settings_outlined, 'Administración'),
 ];
 
 class SanctumApp extends StatelessWidget {
@@ -152,6 +154,7 @@ class _WorkspaceShellState extends State<_WorkspaceShell> {
   }
 
   void _selectSection(int index) {
+    if (_section == 8 && index != 8) widget.controller.discountsStore?.lock();
     setState(() => _section = index);
     if (widget.controller.profile == null) return;
     if (index == 0) unawaited(_inventory?.load());
@@ -169,6 +172,7 @@ class _WorkspaceShellState extends State<_WorkspaceShell> {
 
   @override
   void dispose() {
+    widget.controller.discountsStore?.lock();
     _membershipClock?.cancel();
     HardwareKeyboard.instance.removeHandler(_handleCatalogShortcut);
     _exitListener.dispose();
@@ -227,7 +231,10 @@ class _WorkspaceShellState extends State<_WorkspaceShell> {
         _quickSales?.dispose();
         _quickSales = quickSalesStore == null
             ? null
-            : QuickSalesController(store: quickSalesStore);
+            : QuickSalesController(
+                store: quickSalesStore,
+                discountsStore: controller.discountsStore,
+              );
       }
       if (_quickSales != null &&
           controller.profile != null &&
@@ -457,6 +464,19 @@ class _WorkspaceShellState extends State<_WorkspaceShell> {
                                         onEnroll: _enrollMembership,
                                         onPeopleChanged: () =>
                                             unawaited(_quickSales?.load()),
+                                      ),
+                                wide,
+                              ),
+                              _scrollPage(
+                                controller.discountsStore == null
+                                    ? const _ModuleUnavailable()
+                                    : AdministrationPage(
+                                        key: ObjectKey(
+                                          controller.discountsStore,
+                                        ),
+                                        store: controller.discountsStore!,
+                                        profile: controller.profile!,
+                                        active: _section == 8,
                                       ),
                                 wide,
                               ),
@@ -696,7 +716,7 @@ class _Sidebar extends StatelessWidget {
                   ),
                   SizedBox(height: 6),
                   Text(
-                    isProduction ? 'Versión 1.19.0' : 'Versión 0.61.0',
+                    isProduction ? 'Versión 1.19.0' : 'Versión 0.62.0',
                     style: TextStyle(color: Colors.white60, fontSize: 12),
                   ),
                 ],
