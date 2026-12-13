@@ -262,8 +262,9 @@ void main() {
       } finally {
         await app?.close();
         final resolved = await folder.resolveSymbolicLinks();
-        if (!p.isWithin(p.normalize(tmpRoot), p.normalize(resolved)))
+        if (!p.isWithin(p.normalize(tmpRoot), p.normalize(resolved))) {
           throw StateError('Unsafe cleanup');
+        }
         await folder.delete(recursive: true);
       }
     },

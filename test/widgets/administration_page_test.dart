@@ -35,8 +35,9 @@ class AdminFake implements DiscountsStore {
     String currentPassword,
     String newPassword,
   ) async {
-    if (!unlocked || currentPassword != password)
+    if (!unlocked || currentPassword != password) {
       throw const DiscountException('La contraseña actual no es correcta.');
+    }
     password = newPassword;
   }
 
