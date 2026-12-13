@@ -33,8 +33,6 @@ void main() {
         app = await AppDatabase.open(path: path);
         await fixture(app, moneyScale: 0);
         final db = app.database;
-        await restoreReleasedV26ForFixture(db);
-        // Reconstruct released v26 only inside this disposable fixture.
         await db.insert('categories', {
           'id': 'articles',
           'name': 'Artículo',
@@ -60,6 +58,24 @@ void main() {
         }
         var quick = SqliteQuickSalesStore(app, synthetic: true);
         await quick.ensureDefaults();
+        final saved = await quick.saveAccount(
+          SaveQuickSaleAccount(
+            id: 'prior',
+            label: 'Cuenta anterior',
+            expectedRevision: 0,
+            lines: [
+              const QuickSaleLine(
+                id: 'prior-line',
+                productId: 'bulk:sales:magic',
+                quantityText: '1',
+                unitPriceMinor: 5000,
+                paymentOptionId: 'quick-default:EFECTIVO',
+              ),
+            ],
+          ),
+        );
+        // Save the draft before removing newer columns, then prepare it on v26.
+        await restoreReleasedV26ForFixture(db);
         await SqliteTreasuryStore(app).ensureDefaults();
         await SqliteTreasuryOpeningStore(app, synthetic: true).importOpening(
           TreasuryOpeningCommand(
@@ -93,22 +109,6 @@ void main() {
             amountMinor: 100,
             reason: 'Servicios',
             occurredAtUtc: DateTime.utc(2026, 11, 8, 16),
-          ),
-        );
-        final saved = await quick.saveAccount(
-          SaveQuickSaleAccount(
-            id: 'prior',
-            label: 'Cuenta anterior',
-            expectedRevision: 0,
-            lines: [
-              const QuickSaleLine(
-                id: 'prior-line',
-                productId: 'bulk:sales:magic',
-                quantityText: '1',
-                unitPriceMinor: 5000,
-                paymentOptionId: 'quick-default:EFECTIVO',
-              ),
-            ],
           ),
         );
         await quick.prepareSale(
@@ -149,10 +149,14 @@ void main() {
               expect(copy.remove('purchase_correction_line_id'), isNull);
             }
             if (table.key == 'quick_sales_lines') {
+              expect(copy.remove('discount_minor'), 0);
               expect(copy.remove('membership_discount'), 0);
               expect(copy.remove('voucher_selected'), 0);
               expect(copy.remove('voucher_minor'), 0);
               expect(copy.remove('voucher_period_id'), isNull);
+            }
+            if (table.key == 'quick_sales_accounts') {
+              expect(copy.remove('discount_json'), isNull);
             }
             return copy;
           }).toList();
@@ -236,5 +240,6 @@ void main() {
         await folder.delete(recursive: true);
       }
     },
+    timeout: const Timeout(Duration(minutes: 2)),
   );
 }

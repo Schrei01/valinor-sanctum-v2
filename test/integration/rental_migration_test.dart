@@ -28,16 +28,6 @@ void main() {
         app = await AppDatabase.open(path: path);
         await fixture(app, moneyScale: 0);
         final db = app.database;
-        await restoreReleasedV26ForFixture(db);
-        // Reconstruct released v25 only inside this disposable fixture.
-        await db.execute('DROP TRIGGER services_validate_insert');
-        await db.execute(
-          DatabaseSchema.migration25Statements.singleWhere(
-            (s) => s.startsWith('CREATE TRIGGER services_validate_insert '),
-          ),
-        );
-        await db.delete('schema_migrations', where: 'version=26');
-        await db.execute('PRAGMA user_version=25');
         await db.insert('categories', {
           'id': 'articles',
           'name': 'Artículo',
@@ -79,6 +69,16 @@ void main() {
             ],
           ),
         );
+        // Save the draft before removing newer columns, then prepare it on v25.
+        await restoreReleasedV26ForFixture(db);
+        await db.execute('DROP TRIGGER services_validate_insert');
+        await db.execute(
+          DatabaseSchema.migration25Statements.singleWhere(
+            (s) => s.startsWith('CREATE TRIGGER services_validate_insert '),
+          ),
+        );
+        await db.delete('schema_migrations', where: 'version=26');
+        await db.execute('PRAGMA user_version=25');
         await quick.prepareSale(
           commandId: 'prior-request',
           accountId: saved.id,
@@ -109,10 +109,14 @@ void main() {
               expect(copy.remove('purchase_correction_line_id'), isNull);
             }
             if (table.key == 'quick_sales_lines') {
+              expect(copy.remove('discount_minor'), 0);
               expect(copy.remove('membership_discount'), 0);
               expect(copy.remove('voucher_selected'), 0);
               expect(copy.remove('voucher_minor'), 0);
               expect(copy.remove('voucher_period_id'), isNull);
+            }
+            if (table.key == 'quick_sales_accounts') {
+              expect(copy.remove('discount_json'), isNull);
             }
             return copy;
           }).toList();

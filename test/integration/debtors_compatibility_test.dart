@@ -200,6 +200,7 @@ void main() {
             copy.remove('account_payment_option_id');
             copy.remove('payment_split_basis');
             copy.remove('created_at_utc');
+            expect(copy.remove('discount_json'), isNull);
             copy['status'] = 'open';
           }
           if (table == 'quick_sales_lines') {
@@ -209,6 +210,7 @@ void main() {
             copy.remove('voucher_selected');
             copy.remove('voucher_minor');
             copy.remove('voucher_period_id');
+            expect(copy.remove('discount_minor'), 0);
           }
           await old.insert(table, copy);
         }

@@ -151,10 +151,11 @@ abstract final class SqliteSaleDiscounts {
               BigInt.parse(l['quantity_text'] as String),
         ),
     ]);
-    if (lines.any((l) => l['discount_minor'] != (expected[l['id']] ?? 0)))
+    if (lines.any((l) => l['discount_minor'] != (expected[l['id']] ?? 0))) {
       fail(
         'Cambió la categoría de un producto. Libera y revisa el descuento de la cuenta.',
       );
+    }
   }
 
   static Future<int> settle(
