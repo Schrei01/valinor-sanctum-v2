@@ -7,6 +7,8 @@ import '../../inventory/presentation/inventory_widgets.dart';
 import '../../workspace/domain/business_profile.dart';
 import '../domain/discount_store.dart';
 import '../domain/password_digest.dart';
+import '../../reports/domain/monthly_balance.dart';
+import '../../reports/presentation/balance_panel.dart';
 
 /// The end date includes the whole selected business day in America/Bogota.
 DateTime discountDayBoundaryUtc(DateTime day, {bool exclusiveEnd = false}) =>
@@ -18,7 +20,9 @@ class AdministrationPage extends StatefulWidget {
     required this.store,
     required this.profile,
     required this.active,
+    this.balanceStore,
   });
+  final BalanceStore? balanceStore;
   final DiscountsStore store;
   final BusinessProfile profile;
   final bool active;
@@ -47,6 +51,7 @@ class _AdministrationPageState extends State<AdministrationPage>
   bool? _configured;
   bool _busy = false;
   bool _changingPassword = false;
+  bool _balance = false;
   String? _error, _notice;
   int _generation = 0;
 
@@ -91,6 +96,7 @@ class _AdministrationPageState extends State<AdministrationPage>
     _categories = [];
     _selected.clear();
     _changingPassword = false;
+    _balance = false;
     _error = null;
     _notice = null;
     for (final field in [
@@ -400,6 +406,38 @@ class _AdministrationPageState extends State<AdministrationPage>
             text: _notice!,
             kind: InventoryNoticeKind.information,
           ),
+        if (unlocked && widget.balanceStore != null) ...[
+          Wrap(
+            spacing: 10,
+            runSpacing: 8,
+            children: [
+              for (final showBalance in [false, true])
+                ChoiceChip(
+                  showCheckmark: false,
+                  avatar: Icon(
+                    showBalance ? Icons.insights : Icons.sell_outlined,
+                    size: 18,
+                  ),
+                  label: Text(
+                    showBalance ? 'Balance financiero' : 'Códigos de descuento',
+                  ),
+                  selected: _balance == showBalance,
+                  onSelected: _busy
+                      ? null
+                      : (_) => setState(() {
+                          _balance = showBalance;
+                          _notice = null;
+                          _error = null;
+                          _changingPassword = false;
+                          _current.clear();
+                          _next.clear();
+                          _nextConfirmation.clear();
+                        }),
+                ),
+            ],
+          ),
+          const SizedBox(height: 14),
+        ],
         if (_configured == null)
           const Padding(
             padding: EdgeInsets.all(24),
@@ -408,7 +446,7 @@ class _AdministrationPageState extends State<AdministrationPage>
         else if (!unlocked) ...[
           Text(
             _configured!
-                ? 'Ingresa la contraseña para administrar los descuentos.'
+                ? 'Ingresa la contraseña de Administración.'
                 : 'Crea la contraseña de Administración. Se solicitará al volver a entrar.',
           ),
           const SizedBox(height: 16),
@@ -464,7 +502,9 @@ class _AdministrationPageState extends State<AdministrationPage>
               ),
             ),
           ),
-        ] else ...[
+        ] else if (_balance && widget.balanceStore != null)
+          BalancePanel(store: widget.balanceStore!, profile: widget.profile)
+        else ...[
           Wrap(
             spacing: 12,
             runSpacing: 8,

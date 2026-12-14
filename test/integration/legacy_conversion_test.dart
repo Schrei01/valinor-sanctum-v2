@@ -349,6 +349,16 @@ void main() {
       expect(combined.saleTotals.estimatedSales, 1);
       expect(combined.saleTotals.totalMinor, isNull);
       expect(combined.saleTotals.unpricedSales, 1);
+      final october = (await SqliteReportsStore(
+        app,
+      ).loadBalance(DateTime.utc(2026, 11, 1, 4, 59))).last;
+      expect(october.date, DateTime.utc(2026, 10));
+      expect(october.sales, combined.saleTotals.knownTotalMinor);
+      expect(october.estimated, 1);
+      expect(october.missing, 1);
+      expect(october.partial, isTrue);
+      expect(october.flow, isNull);
+      expect(october.profit, isNull);
     },
   );
   test(

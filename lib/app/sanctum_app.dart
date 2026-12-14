@@ -19,6 +19,7 @@ import '../features/debtors/application/debtors_controller.dart';
 import '../features/debtors/presentation/debtors_page.dart';
 import '../features/reports/application/reports_controller.dart';
 import '../features/reports/presentation/reports_page.dart';
+import '../features/reports/domain/monthly_balance.dart';
 import '../features/quick_sales/application/quick_sales_controller.dart';
 import '../features/quick_sales/presentation/quick_sales_page.dart';
 import '../features/stock_intake/application/stock_intake_controller.dart';
@@ -475,6 +476,12 @@ class _WorkspaceShellState extends State<_WorkspaceShell> {
                                           controller.discountsStore,
                                         ),
                                         store: controller.discountsStore!,
+                                        balanceStore:
+                                            controller.reportsStore
+                                                is BalanceStore
+                                            ? controller.reportsStore
+                                                  as BalanceStore
+                                            : null,
                                         profile: controller.profile!,
                                         active: _section == 8,
                                       ),
@@ -716,7 +723,7 @@ class _Sidebar extends StatelessWidget {
                   ),
                   SizedBox(height: 6),
                   Text(
-                    isProduction ? 'Versión 1.20.0' : 'Versión 0.62.0',
+                    isProduction ? 'Versión 1.20.0' : 'Versión 0.63.0',
                     style: TextStyle(color: Colors.white60, fontSize: 12),
                   ),
                 ],

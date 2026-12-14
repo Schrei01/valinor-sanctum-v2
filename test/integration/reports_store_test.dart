@@ -115,6 +115,57 @@ void main() {
   };
 
   test(
+    'monthly admin balance matches reports, uses local cutoffs and never writes',
+    () async {
+      await sell('last-nov', date: DateTime.utc(2026, 12, 1, 4, 59, 59));
+      await sell('first-dec', date: DateTime.utc(2026, 12, 1, 5), price: 12000);
+      final operations = SqliteTreasuryOperationStore(app, synthetic: true);
+      await operations.ensureDefaults();
+      await operations.prepare(
+        TreasuryOperationCommand(
+          commandId: 'owner-cost',
+          kind: TreasuryOperationKind.expense,
+          sourceAccountId: 'investment',
+          amountMinor: 2000,
+          reason: 'Arriendo',
+          occurredAtUtc: DateTime.utc(2026, 12, 2, 12),
+        ),
+      );
+      await operations.confirmPrepared('owner-cost');
+      final before = await rows();
+      final history = await reports.loadBalance(
+        DateTime.utc(2026, 12, 4, 4, 59),
+      );
+      expect(history.first.date, DateTime.utc(2025, 9));
+      expect(history.first.sales, isNull);
+      expect(history.first.available, isNull);
+      final nov = history[history.length - 2], dec = history.last;
+      expect(nov.sales, 10000);
+      expect(nov.ticket, 10000);
+      expect(nov.flow, 10000);
+      expect(nov.profit, 8999);
+      expect(dec.days, 3);
+      expect(dec.sales, 12000);
+      expect(dec.dailyAverage, 4000);
+      expect(dec.bestDay, 1);
+      expect(dec.investmentEnd, 2000);
+      expect(dec.outflows, 0);
+      expect(dec.flow, 12000);
+      expect(dec.selfFunded, 10000);
+      expect(dec.available, 22000);
+      final detail = await reports.load(
+        ReportPeriod(
+          start: DateTime.utc(2026, 12),
+          end: DateTime.utc(2026, 12, 3),
+        ),
+      );
+      expect(dec.profit, detail.operatingResultMinor);
+      expect(dec.profit, 9000);
+      expect(await rows(), before);
+    },
+  );
+
+  test(
     'item groups sum actual sold prices by method inside the selected range without writing',
     () async {
       await sell(

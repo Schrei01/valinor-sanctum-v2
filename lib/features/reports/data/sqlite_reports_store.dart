@@ -3,16 +3,30 @@ import '../../../core/infrastructure/database/app_database.dart';
 import '../../legacy_conversion/domain/legacy_time.dart';
 import '../../treasury/domain/legacy_treasury_snapshot.dart';
 import '../domain/reports_store.dart';
+import '../domain/monthly_balance.dart';
+import '../../../core/infrastructure/database/investment_ledger.dart';
 
 /// Pure read model. A single SQLite transaction supplies every report section.
-class SqliteReportsStore implements ReportsStore {
+class SqliteReportsStore implements ReportsStore, BalanceStore {
   SqliteReportsStore(this.database);
   final AppDatabase database;
 
   @override
-  Future<ReportsSnapshot> load(
-    ReportPeriod period,
-  ) => database.database.transaction((txn) async {
+  Future<ReportsSnapshot> load(ReportPeriod period) => _read(period);
+
+  @override
+  Future<List<BalanceMonth>> loadBalance(DateTime nowUtc) async {
+    final local = bogotaTime(nowUtc);
+    if (local.isBefore(balanceStart)) return const [];
+    final builder = BalanceBuilder(local);
+    await _read(ReportPeriod.timed(start: balanceStart, end: local), builder);
+    return builder.months.values.toList(growable: false);
+  }
+
+  Future<ReportsSnapshot> _read(
+    ReportPeriod period, [
+    BalanceBuilder? balance,
+  ]) => database.database.transaction((txn) async {
     final profile = await txn.query('app_profile');
     if (profile.length != 1 ||
         profile.single['business_timezone'] != 'America/Bogota') {
@@ -146,6 +160,14 @@ JOIN journal_entries entry ON entry.document_id=document.id AND entry.status='po
         if (date.isBefore(period.startUtc)) debtOpening += amount;
       }
       final cashId = row['cash_id'] as String?;
+      balance?.journal(
+        date,
+        row['type'] as String,
+        amount,
+        debt: isDebt,
+        investment: row['account_id'] == InvestmentLedger.accountId,
+        cash: roles.containsKey(cashId),
+      );
       if (cashId != null) {
         closing[cashId] = (closing[cashId] ?? BigInt.zero) + amount;
         if (date.isBefore(period.startUtc)) {
@@ -628,6 +650,10 @@ JOIN journal_entries entry ON entry.document_id=document.id AND entry.status='po
         } on LegacyTreasuryFormatException {
           /* Preserve unknown amounts. */
         }
+        balance?.historicalOutflow(
+          date,
+          amount == null || amount < 0 ? null : amount,
+        );
         if (amount == null || amount < 0) {
           unpricedOutflows[group]++;
         } else {
@@ -908,6 +934,13 @@ JOIN journal_entries entry ON entry.document_id=document.id AND entry.status='po
       warnings: warnings,
     );
     result.validate();
+    if (balance != null) {
+      await balance.finish(
+        result,
+        coverage ?? _date(profile.single['created_at_utc']),
+        historical,
+      );
+    }
     return result;
   });
 

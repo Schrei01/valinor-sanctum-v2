@@ -1,0 +1,136 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:valinor_sanctum_2/features/discounts/presentation/administration_page.dart';
+import 'package:valinor_sanctum_2/features/reports/domain/monthly_balance.dart';
+import 'package:valinor_sanctum_2/features/reports/domain/reports_store.dart';
+import 'package:valinor_sanctum_2/features/workspace/domain/business_profile.dart';
+import 'administration_page_test.dart' show AdminFake;
+
+class _Source implements BalanceStore {
+  int calls = 0;
+  @override
+  Future<List<BalanceMonth>> loadBalance(DateTime nowUtc) async {
+    calls++;
+    final at = DateTime.utc(2026, 12, 4, 10);
+    final builder = BalanceBuilder(DateTime.utc(2026, 12, 14));
+    final data = ReportsSnapshot(
+      period: ReportPeriod(start: balanceStart, end: at),
+      accounts: const [],
+      movements: const [],
+      transfers: const [],
+      expenses: const [],
+      debtChanges: const [],
+      events: const [],
+      sales: [
+        ReportSaleLine(
+          id: 's',
+          documentId: 'order',
+          saleLabel: 'Test',
+          occurredAtUtc: at,
+          productId: 'bulk:sales:magic',
+          productName: 'Bulk Magic',
+          categoryId: 'a',
+          categoryName: 'Artículo',
+          quantity: 1,
+          salesMinor: 16000,
+          costMinor: 0,
+          cashMinor: 0,
+          transferMinor: 0,
+          creditMinor: 16000,
+          isEvent: false,
+          discountMinor: 4000,
+        ),
+      ],
+      items: [
+        ReportItem(
+          id: 'legacy-sale:1',
+          productName: 'Antiguo',
+          occurredAtUtc: DateTime.utc(2025, 12, 3, 12),
+          quantity: 2,
+          amountMinor: 20000,
+          paymentMethod: 'Efectivo',
+          isEstimated: true,
+        ),
+      ],
+      debtOpeningMinor: null,
+      debtClosingMinor: 16000,
+      coverageStartUtc: null,
+      openingBalancesKnown: false,
+      warnings: const [],
+    );
+    return builder.finish(
+      data,
+      DateTime.utc(2026, 10, 28),
+      (_, _) async => null,
+    );
+  }
+}
+
+void main() {
+  for (final width in [490.0, 1120.0]) {
+    testWidgets('admin balance is lazy, navigable and locked again at $width', (
+      tester,
+    ) async {
+      await tester.binding.setSurfaceSize(Size(width, 1100));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final access = AdminFake()..password = 'test password';
+      final data = _Source();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: AdministrationPage(
+                active: true,
+                store: access,
+                balanceStore: data,
+                profile: BusinessProfile(
+                  profileId: 'test',
+                  businessName: 'QA',
+                  currencyCode: 'COP',
+                  moneyScale: 0,
+                  timezone: 'America/Bogota',
+                  createdAtUtc: DateTime.utc(2026, 10, 28),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      Future<void> tap(Finder f) async {
+        await tester.ensureVisible(f);
+        await tester.tap(f);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+      }
+
+      expect(find.text('Balance financiero'), findsNothing);
+      await tester.enterText(
+        find.byKey(const Key('admin-password')),
+        access.password!,
+      );
+      await tap(find.byKey(const Key('admin-unlock')));
+      expect(data.calls, 0);
+      await tap(find.text('Balance financiero'));
+      expect(find.text('Ventas, egresos y flujo · 2026'), findsOneWidget);
+      for (final (tab, label) in [
+        'Ventas netas · Diciembre',
+        'Egresos de Caja y Nequi · Diciembre',
+        'Deudas por cobrar · 2026',
+      ].indexed) {
+        await tap(find.byKey(ValueKey('balance-tab-${tab + 1}')));
+        expect(find.text(label), findsOneWidget);
+        if (tab == 0) expect(find.text('Bulk Magic'), findsOneWidget);
+      }
+      await tap(find.byKey(const ValueKey('balance-tab-0')));
+      await tap(find.byKey(const Key('balance-year')));
+      await tap(find.text('2025').last);
+      expect(find.textContaining('1 línea estimada'), findsOneWidget);
+      expect(find.text('Rayas = ventas estimadas'), findsOneWidget);
+      expect(data.calls, 1);
+      await tap(find.byKey(const Key('admin-lock')));
+      expect(find.text('Balance financiero'), findsNothing);
+      expect(find.byKey(const Key('admin-password')), findsOneWidget);
+    });
+  }
+}
