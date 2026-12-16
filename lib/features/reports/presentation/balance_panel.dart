@@ -195,6 +195,7 @@ class _BalancePanelState extends State<BalancePanel> {
               _cards(m, before),
               _section(
                 'Ventas, egresos y flujo · $year',
+                'Cada mes tiene una barra verde para las ventas y una roja para los egresos. Las rayas indican ventas estimadas. La línea azul muestra cuánto cambió el dinero disponible. Si baja de cero, salió más dinero del que entró. Pulsa un mes para ver sus cifras.',
                 _chart(annual, m, choose, [
                   ('Ventas', _green, (v) => v.sales),
                   ('Egresos', _red, (v) => v.outflows),
@@ -203,6 +204,7 @@ class _BalancePanelState extends State<BalancePanel> {
               ),
               _section(
                 'Autosostenibilidad · ${_month(m)}',
+                '¿Alcanzó lo que cobraste para mantener la tienda? Se suman los cobros y abonos y se resta lo que costó operar, incluso lo que pagaste de tu bolsillo. Un valor positivo indica cuánto sobró y uno negativo cuánto faltó. Se excluyen los préstamos personales y las devoluciones de inversión.',
                 Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -238,11 +240,16 @@ class _BalancePanelState extends State<BalancePanel> {
                   ],
                 ),
               ),
-              _section('Comparación mensual', _table(annual, m, choose)),
+              _section(
+                'Comparación mensual',
+                'Cada fila resume un mes. Lee una columna de arriba abajo para ver cómo cambió el mismo indicador. Pulsa una fila para consultar ese mes. Si aparece «Sin datos», falta información para calcular la cifra.',
+                _table(annual, m, choose),
+              ),
             ],
             1 => [
               _section(
                 'Ventas netas · ${_month(m)}',
+                'El total incluye lo cobrado y lo fiado, con descuentos y bonos ya descontados. El ticket promedio divide las ventas entre las cuentas cerradas. El promedio diario las divide entre los días transcurridos, incluidos los días sin ventas.',
                 Column(
                   children: [
                     _line('Total vendido', money(m.sales), bold: true),
@@ -292,20 +299,27 @@ class _BalancePanelState extends State<BalancePanel> {
               ),
               _section(
                 'Ventas por medio de pago',
+                'Cada barra muestra cuánto vendiste por ese medio y el porcentaje del total. Si el cliente dividió el pago, cada parte cuenta en su medio. Lo fiado aparece en Deudas y los abonos posteriores se ven en Capital.',
                 _bars(m.salesByPayment, _blue),
               ),
-              _section('Ventas por categoría', _bars(m.salesByType, _green)),
+              _section(
+                'Ventas por categoría',
+                'La barra más larga identifica la categoría que más vendió en pesos. El porcentaje indica su parte del total vendido. Para saber cuánto ganaste también hay que considerar los costos.',
+                _bars(m.salesByType, _green),
+              ),
               const Text(
                 'Categoría actual de cada producto. Los servicios se separan y las ventas importadas se agrupan sin categoría.',
               ),
               _section(
                 'Más vendidos · unidades',
+                'Muestra hasta diez productos ordenados por unidades vendidas. La barra más larga corresponde al que más unidades vendió. Un producto de precio bajo puede encabezar esta lista aunque otro genere más dinero.',
                 _bars(m.quantities, _blue, units: true),
               ),
             ],
             2 => [
               _section(
                 'Egresos de Caja y Nequi · ${_month(m)}',
+                'Cada barra agrupa lo que pagaste por un motivo. El porcentaje muestra qué parte del total representa. Las correcciones de compras pueden reducir el gasto. Si pagaste el arriendo con Inversión, lo verás en los gastos de la ganancia estimada.',
                 Column(
                   children: [
                     _line('Total de egresos', money(m.outflows), bold: true),
@@ -318,6 +332,7 @@ class _BalancePanelState extends State<BalancePanel> {
               ),
               _section(
                 'Ganancia estimada',
+                'El resultado operativo es lo que queda de las ventas tras descontar los productos vendidos, los gastos y los costos de eventos. Incluye gastos pagados con Inversión y ajustes de inventario. El margen expresa el resultado como porcentaje de las ventas. Si es negativo, hubo una pérdida según los costos registrados.',
                 Column(
                   children: [
                     _line('Ventas netas', money(m.sales)),
@@ -349,6 +364,7 @@ class _BalancePanelState extends State<BalancePanel> {
             _ => [
               _section(
                 'Deudas por cobrar · $year',
+                'Cada punto muestra cuánto te debían los clientes al cierre de ese mes. La línea sube si se acumulan más deudas de las que se pagan y baja si los abonos superan las nuevas deudas. Pulsa un mes para ver el detalle.',
                 Column(
                   children: [
                     _chart(annual, m, choose, [
@@ -369,6 +385,7 @@ class _BalancePanelState extends State<BalancePanel> {
               ),
               _section(
                 'Inversión por recuperar · $year',
+                'Cada punto muestra cuánto dinero te queda por recuperar al cierre del mes. Si pagas algo para Valinor con tu dinero, el saldo sube. Cuando Valinor te devuelve dinero, baja. Pulsa un mes para ver los aportes y devoluciones.',
                 Column(
                   children: [
                     _chart(annual, m, choose, [
@@ -405,18 +422,25 @@ class _BalancePanelState extends State<BalancePanel> {
       );
     },
   );
-  Widget _section(String title, Widget content) => Card(
+  Widget _section(String title, String explanation, Widget content) => Card(
     margin: const EdgeInsets.only(top: 12),
     child: Padding(
       padding: const EdgeInsets.all(16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
-            title,
-            style: Theme.of(
-              context,
-            ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.bold),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  title,
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+              BalanceHelpButton.term((title, explanation)),
+            ],
           ),
           const SizedBox(height: 10),
           content,

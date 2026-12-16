@@ -131,7 +131,26 @@ void main() {
         expect(help, findsNothing);
       }
 
+      Future<void> sectionHelp(Map<String, String> sections) async {
+        for (final section in sections.entries) {
+          await tap(find.byTooltip('¿Qué significa ${section.key}?'));
+          expect(
+            find.descendant(
+              of: find.byType(AlertDialog),
+              matching: find.textContaining(section.value),
+            ),
+            findsOneWidget,
+          );
+          await tap(find.widgetWithText(TextButton, 'Cerrar'));
+        }
+      }
+
       await readHelp('Resumen', 'Si pagaste el arriendo con Inversión');
+      await sectionHelp({
+        'Ventas, egresos y flujo · 2026': 'línea azul',
+        'Autosostenibilidad · Diciembre': 'cuánto faltó',
+        'Comparación mensual': 'Cada fila',
+      });
       for (final name in [
         'Ventas netas',
         'Egresos',
@@ -163,6 +182,24 @@ void main() {
             'por cada cuenta cerrada',
             'ajustes de inventario',
             'recuperaste de tu inversión',
+          ][tab],
+        );
+        await sectionHelp(
+          [
+            {
+              'Ventas netas · Diciembre': 'ticket promedio',
+              'Ventas por medio de pago': 'dividió el pago',
+              'Ventas por categoría': 'vendió en pesos',
+              'Más vendidos · unidades': 'diez productos',
+            },
+            {
+              'Egresos de Caja y Nequi · Diciembre': 'correcciones de compras',
+              'Ganancia estimada': 'El margen',
+            },
+            {
+              'Deudas por cobrar · 2026': 'debían los clientes',
+              'Inversión por recuperar · 2026': 'queda por recuperar',
+            },
           ][tab],
         );
         expect(find.text(label), findsOneWidget);
