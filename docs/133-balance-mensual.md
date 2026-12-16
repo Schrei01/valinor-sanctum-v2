@@ -1,4 +1,4 @@
-# Balance financiero mensual en Desarrollo 0.64.0
+# Balance financiero mensual en Desarrollo 0.64.1
 
 Abre **Administración**, ingresa tu contraseña y elige **Balance financiero**. Selecciona el año y el mes o pulsa una columna de la gráfica o una fila de la tabla. El botón de actualizar vuelve a consultar los movimientos. El corte usa la hora de Bogotá e incluye el minuto de la consulta. La consulta es de solo lectura y conserva el esquema 34.
 
@@ -16,7 +16,7 @@ Pulsa **?** junto a Actualizar para consultar la ayuda de la vista abierta. Cada
 
 **Resumen** muestra las ventas netas con crédito incluido, los egresos totales, el flujo, la ganancia estimada y los saldos pendientes. El disponible suma Caja, Nequi y Caja mayor. La gráfica compara los meses del año elegido.
 
-El diagnóstico explica los cambios y la capacidad de cubrir la operación. El inventario usa el costo de las existencias al corte y el PVP registrado hasta esa fecha. No se extrapolan los precios actuales a períodos anteriores.
+El diagnóstico al final del Resumen explica los cambios y la capacidad de cubrir la operación. El inventario usa el costo de las existencias al corte y el PVP registrado hasta esa fecha. No se extrapolan los precios actuales a períodos anteriores.
 
 El flujo suma cobros directos y abonos, y resta egresos de Caja y Nequi y devoluciones de inversión. Los traslados internos quedan fuera. Para evaluar si el negocio puede sostenerse, se descuentan además los costos de operación que asumió el propietario y se excluyen las devoluciones de capital y los préstamos personales. Un resultado negativo indica cuánto faltó para cubrir la operación con lo recaudado ese mes.
 

@@ -122,6 +122,19 @@ void main() {
       await tap(find.byKey(const Key('admin-unlock')));
       expect(data.calls, 0);
       await tap(find.text('Balance financiero'));
+      final buttons = [
+        for (var i = 0; i < 6; i++)
+          tester.getRect(find.byKey(ValueKey('balance-tab-$i'))),
+      ];
+      expect(buttons.map((r) => r.top).toSet().length, width < 810 ? 2 : 1);
+      for (final rect in buttons) {
+        expect(rect.width, closeTo(buttons.first.width, 0.01));
+        expect(rect.height, buttons.first.height);
+      }
+      expect(
+        tester.getTopLeft(find.text('Diagnóstico del mes')).dy,
+        greaterThan(tester.getBottomLeft(find.byType(DataTable)).dy),
+      );
       expect(find.text('Ventas, egresos y flujo · 2026'), findsOneWidget);
       Future<void> readHelp(String section, String example) async {
         await tap(find.byTooltip('Ayuda de $section'));

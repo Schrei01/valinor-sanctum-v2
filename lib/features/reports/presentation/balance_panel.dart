@@ -253,20 +253,9 @@ class _BalancePanelState extends State<BalancePanel> {
               BalanceHelpButton.section(_tab, key: const Key('balance-help')),
             ],
           ),
-          Wrap(
-            spacing: 8,
-            runSpacing: 4,
-            children: [
-              for (final (i, section) in balanceHelpSections.indexed)
-                ChoiceChip(
-                  key: ValueKey('balance-tab-$i'),
-                  label: Text(section.$1),
-                  selected: i == _tab,
-                  showCheckmark: false,
-                  onSelected: (_) => setState(() => _tab = i),
-                ),
-            ],
-          ),
+          const SizedBox(height: 8),
+          _navigation(),
+          const SizedBox(height: 8),
           if (before != null)
             Wrap(
               spacing: 10,
@@ -286,16 +275,9 @@ class _BalancePanelState extends State<BalancePanel> {
                 ),
               ],
             ),
-          if (info.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(top: 10),
-              child: Text(info.join(' '), style: const TextStyle(color: _gold)),
-            ),
           const SizedBox(height: 12),
           ...switch (_tab) {
             0 => [
-              _diagnosis(m, before),
-              const SizedBox(height: 10),
               _cards(m, before),
               _section(
                 'Inventario al cierre',
@@ -325,6 +307,7 @@ class _BalancePanelState extends State<BalancePanel> {
                 'Cada fila resume un mes. Lee una columna de arriba abajo para ver cómo cambió el mismo indicador. Pulsa una fila para consultar ese mes. Si aparece «Sin datos», falta información para calcular la cifra.',
                 _table(annual, m, choose),
               ),
+              _diagnosis(m, before),
             ],
             1 => [
               _section(
@@ -571,6 +554,11 @@ class _BalancePanelState extends State<BalancePanel> {
               ),
             ],
           },
+          if (info.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: Text(info.join(' '), style: const TextStyle(color: _gold)),
+            ),
           const SizedBox(height: 8),
           const Text(
             'Hora de Bogotá · Sin datos indica que falta información para el indicador. Los saldos pueden mantenerse entre meses.',
@@ -579,6 +567,97 @@ class _BalancePanelState extends State<BalancePanel> {
       );
     },
   );
+  Widget _navigation() => LayoutBuilder(
+    builder: (context, box) {
+      const icons = [
+        Icons.dashboard_outlined,
+        Icons.point_of_sale_outlined,
+        Icons.receipt_long_outlined,
+        Icons.trending_up_rounded,
+        Icons.savings_outlined,
+        Icons.account_balance_wallet_outlined,
+      ];
+      final colors = Theme.of(context).colorScheme;
+      final scale = math.max(
+        1.0,
+        MediaQuery.textScalerOf(context).scale(14) / 14,
+      );
+      final width = box.maxWidth / scale;
+      final columns = width >= 810
+          ? 6
+          : width >= 405
+          ? 3
+          : width >= 270
+          ? 2
+          : 1;
+      final showIcons = width / columns >= 156;
+      return Column(
+        spacing: 6,
+        children: [
+          for (
+            var start = 0;
+            start < balanceHelpSections.length;
+            start += columns
+          )
+            Row(
+              spacing: 6,
+              children: [
+                for (var i = start; i < start + columns; i++)
+                  Expanded(
+                    child: Semantics(
+                      selected: i == _tab,
+                      child: TextButton(
+                        key: ValueKey('balance-tab-$i'),
+                        onPressed: () => setState(() => _tab = i),
+                        style: TextButton.styleFrom(
+                          backgroundColor: i == _tab
+                              ? colors.primary
+                              : colors.surfaceContainerLow,
+                          foregroundColor: i == _tab
+                              ? colors.onPrimary
+                              : colors.onSurface,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 10,
+                          ),
+                          minimumSize: const Size(0, 44),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            if (showIcons) ...[
+                              Icon(icons[i], size: 18),
+                              const SizedBox(width: 6),
+                            ],
+                            Flexible(
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text(
+                                  balanceHelpSections[i].$1,
+                                  maxLines: 1,
+                                  textAlign: TextAlign.center,
+                                  style: const TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+        ],
+      );
+    },
+  );
+
   Widget _section(String title, String explanation, Widget content) => Card(
     margin: const EdgeInsets.only(top: 12),
     child: Padding(
