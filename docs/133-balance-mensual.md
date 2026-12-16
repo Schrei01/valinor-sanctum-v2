@@ -1,6 +1,8 @@
-# Balance financiero mensual en Desarrollo 0.63.0
+# Balance financiero mensual en Desarrollo 0.63.1
 
 Abre **Administración**, ingresa tu contraseña y elige **Balance financiero**. Selecciona el año y el mes o pulsa una columna de la gráfica o una fila de la tabla. El botón de actualizar vuelve a consultar los movimientos. El corte usa la hora de Bogotá e incluye el minuto de la consulta. La consulta es de solo lectura y conserva el esquema 34.
+
+Pulsa **?** junto a Actualizar para consultar la ayuda de la vista abierta. Cada tarjeta de Resumen tiene su propio **?** para consultar solo ese indicador. Cierra la ayuda con **Cerrar** o **Esc** para volver al mismo mes.
 
 ## Cómo interpretar el historial
 

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:valinor_sanctum_2/features/discounts/presentation/administration_page.dart';
 import 'package:valinor_sanctum_2/features/reports/domain/monthly_balance.dart';
@@ -105,6 +106,7 @@ void main() {
       }
 
       expect(find.text('Balance financiero'), findsNothing);
+      expect(find.byKey(const Key('balance-help')), findsNothing);
       await tester.enterText(
         find.byKey(const Key('admin-password')),
         access.password!,
@@ -113,22 +115,68 @@ void main() {
       expect(data.calls, 0);
       await tap(find.text('Balance financiero'));
       expect(find.text('Ventas, egresos y flujo · 2026'), findsOneWidget);
+      Future<void> readHelp(String section, String example) async {
+        await tap(find.byTooltip('Ayuda de $section'));
+        final help = find.byType(AlertDialog);
+        expect(
+          find.descendant(of: help, matching: find.text('Ayuda de $section')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: help, matching: find.textContaining(example)),
+          findsOneWidget,
+        );
+        expect(find.text('Cómo leer el historial'), findsOneWidget);
+        await tap(find.widgetWithText(TextButton, 'Cerrar'));
+        expect(help, findsNothing);
+      }
+
+      await readHelp('Resumen', 'Si pagaste el arriendo con Inversión');
+      for (final name in [
+        'Ventas netas',
+        'Egresos',
+        'Flujo neto',
+        'Ganancia estimada',
+        'Deudas por cobrar',
+        'Inversión por recuperar',
+      ]) {
+        await tap(find.byTooltip('¿Qué significa $name?'));
+        final help = find.byType(AlertDialog);
+        expect(
+          find.descendant(of: help, matching: find.text(name)),
+          findsOneWidget,
+        );
+        expect(find.text('Cómo leer el historial'), findsNothing);
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(help, findsNothing);
+      }
       for (final (tab, label) in [
         'Ventas netas · Diciembre',
         'Egresos de Caja y Nequi · Diciembre',
         'Deudas por cobrar · 2026',
       ].indexed) {
         await tap(find.byKey(ValueKey('balance-tab-${tab + 1}')));
+        await readHelp(
+          ['Ventas', 'Egresos', 'Capital'][tab],
+          [
+            'por cada cuenta cerrada',
+            'ajustes de inventario',
+            'recuperaste de tu inversión',
+          ][tab],
+        );
         expect(find.text(label), findsOneWidget);
         if (tab == 0) expect(find.text('Bulk Magic'), findsOneWidget);
       }
       await tap(find.byKey(const ValueKey('balance-tab-0')));
       await tap(find.byKey(const Key('balance-year')));
       await tap(find.text('2025').last);
+      await readHelp('Resumen', 'Autosostenibilidad');
       expect(find.textContaining('1 línea estimada'), findsOneWidget);
       expect(find.text('Rayas = ventas estimadas'), findsOneWidget);
       expect(data.calls, 1);
       await tap(find.byKey(const Key('admin-lock')));
+      expect(find.byKey(const Key('balance-help')), findsNothing);
       expect(find.text('Balance financiero'), findsNothing);
       expect(find.byKey(const Key('admin-password')), findsOneWidget);
     });

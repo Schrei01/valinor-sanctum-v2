@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../../inventory/presentation/inventory_widgets.dart';
 import '../../workspace/domain/business_profile.dart';
 import '../domain/monthly_balance.dart';
+import 'balance_help.dart';
 
 const _green = Color(0xff08745b),
     _red = Color(0xffb34831),
@@ -166,21 +167,17 @@ class _BalancePanelState extends State<BalancePanel> {
                 onPressed: () => setState(_reload),
                 icon: const Icon(Icons.refresh),
               ),
+              BalanceHelpButton.section(_tab, key: const Key('balance-help')),
             ],
           ),
           Wrap(
             spacing: 8,
             runSpacing: 4,
             children: [
-              for (final (i, t) in [
-                'Resumen',
-                'Ventas',
-                'Egresos',
-                'Capital',
-              ].indexed)
+              for (final (i, section) in balanceHelpSections.indexed)
                 ChoiceChip(
                   key: ValueKey('balance-tab-$i'),
-                  label: Text(t),
+                  label: Text(section.$1),
                   selected: i == _tab,
                   showCheckmark: false,
                   onSelected: (_) => setState(() => _tab = i),
@@ -456,7 +453,7 @@ class _BalancePanelState extends State<BalancePanel> {
           ? 2
           : 1;
       Widget card(
-        String name,
+        BalanceTerm term,
         int? value,
         int? prior,
         Color color, {
@@ -486,9 +483,19 @@ class _BalancePanelState extends State<BalancePanel> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                name,
-                style: TextStyle(color: color, fontWeight: FontWeight.w600),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      term.$1,
+                      style: TextStyle(
+                        color: color,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  BalanceHelpButton.term(term),
+                ],
               ),
               const SizedBox(height: 6),
               FittedBox(
@@ -507,7 +514,7 @@ class _BalancePanelState extends State<BalancePanel> {
                     ? 'Saldo al corte'
                     : m.current
                     ? 'Mes en curso'
-                    : m.estimated > 0 && name == 'Ventas netas'
+                    : m.estimated > 0 && term == netSalesHelp
                     ? 'Incluye estimaciones'
                     : '${_month(m)} ${m.date.year}',
                 style: Theme.of(context).textTheme.bodySmall,
@@ -521,19 +528,13 @@ class _BalancePanelState extends State<BalancePanel> {
         spacing: 10,
         runSpacing: 10,
         children: [
-          card('Ventas netas', m.sales, previous?.sales, _green),
-          card('Egresos', m.outflows, previous?.outflows, _red),
-          card('Flujo neto', m.flow, previous?.flow, _blue),
-          card('Ganancia estimada', m.profit, previous?.profit, _green),
+          card(netSalesHelp, m.sales, previous?.sales, _green),
+          card(outflowsHelp, m.outflows, previous?.outflows, _red),
+          card(flowHelp, m.flow, previous?.flow, _blue),
+          card(profitHelp, m.profit, previous?.profit, _green),
+          card(debtsHelp, m.debtEnd, previous?.debtEnd, _gold, closing: true),
           card(
-            'Deudas por cobrar',
-            m.debtEnd,
-            previous?.debtEnd,
-            _gold,
-            closing: true,
-          ),
-          card(
-            'Inversión por recuperar',
+            investmentHelp,
             m.investmentEnd,
             previous?.investmentEnd,
             const Color(0xff6854a3),
