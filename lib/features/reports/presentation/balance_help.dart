@@ -10,6 +10,14 @@ const outflowsHelp = (
   'Egresos',
   'Es lo que salió de Caja y Nequi para compras, gastos y eventos. Si pagaste el arriendo con Inversión, ese pago reduce la ganancia y queda fuera de estos egresos.',
 );
+const totalHelp = (
+  'Egresos totales',
+  'Suma lo pagado por Caja, Nequi e Inversión para operar. Excluye préstamos personales y devoluciones. El arriendo pagado con Inversión sí cuenta aquí.',
+);
+const availableHelp = (
+  'Disponible',
+  'Es la suma de Caja, Nequi y Caja mayor al corte. Una venta fiada solo aumenta el disponible cuando se cobra.',
+);
 const flowHelp = (
   'Flujo neto',
   'Indica cuánto aumentó o disminuyó el dinero disponible. Suma los cobros de ventas y los abonos, y resta los egresos y lo que Valinor te devolvió. Mover dinero entre cuentas deja el flujo igual.',
@@ -27,20 +35,24 @@ const investmentHelp = (
   'Es el dinero que adelantaste de tu bolsillo y que Valinor todavía debe devolverte.',
 );
 
+const sustainabilityHelp = (
+  'Autosostenibilidad',
+  'Muestra si lo cobrado en el mes alcanzaba para cubrir la operación, incluso lo que pagaste de tu bolsillo. Si sale negativo, indica cuánto faltó. Excluye los préstamos personales y las devoluciones de inversión.',
+);
+
 const balanceHelpSections = <(String, List<BalanceTerm>)>[
   (
     'Resumen',
     [
       netSalesHelp,
       outflowsHelp,
+      totalHelp,
+      availableHelp,
       flowHelp,
       profitHelp,
       debtsHelp,
       investmentHelp,
-      (
-        'Autosostenibilidad',
-        'Muestra si lo cobrado en el mes alcanzaba para cubrir la operación, incluso lo que pagaste de tu bolsillo. Si sale negativo, indica cuánto faltó. Excluye los préstamos personales y las devoluciones de inversión.',
-      ),
+      sustainabilityHelp,
       (
         'Cobros de ventas y abonos',
         'Los cobros son pagos al vender. Un abono es dinero que recibes por una deuda y se cuenta una sola vez como entrada de dinero.',
@@ -55,7 +67,7 @@ const balanceHelpSections = <(String, List<BalanceTerm>)>[
       ),
       (
         'Comparación mensual',
-        'El porcentaje indica cuánto subió o bajó cada valor frente al mes anterior. En la gráfica, las barras muestran ventas y egresos, y la línea azul muestra el flujo.',
+        'El porcentaje indica cuánto subió o bajó cada valor frente al mes anterior. En la gráfica, las barras muestran ventas y egresos totales, y la línea azul muestra el flujo.',
       ),
     ],
   ),
@@ -109,13 +121,24 @@ const balanceHelpSections = <(String, List<BalanceTerm>)>[
         'Compras',
         'Aquí figura lo que pagaste por la mercancía, con sus correcciones. Si compras para surtir la tienda, el dinero sale al pagar y el costo se descuenta de la ganancia cuando vendes.',
       ),
+      totalHelp,
+    ],
+  ),
+  (
+    'Rentabilidad',
+    [
+      profitHelp,
+      (
+        'Meta mensual',
+        'Define cuánto quieres ganar en ese mes. Se compara con el resultado después de ajustes.',
+      ),
       (
         'Costo de lo vendido',
         'Es lo que le costaron a Valinor los productos que vendiste este mes, aunque los hayas comprado antes.',
       ),
       (
         'Gastos y costos de eventos',
-        'Incluye arriendo, servicios y otros gastos, incluso si los pagaste con Inversión. Los eventos cuentan cuando se genera el costo. También se incluyen los ajustes de inventario a su costo.',
+        'Incluye arriendo, servicios y otros gastos, incluso si los pagaste con Inversión. Los eventos cuentan cuando se genera el costo. Los ajustes de inventario se muestran por separado a su costo.',
       ),
       (
         'Resultado operativo',
@@ -128,20 +151,11 @@ const balanceHelpSections = <(String, List<BalanceTerm>)>[
     ],
   ),
   (
-    'Capital',
+    'Inversión',
     [
-      debtsHelp,
       (
-        'Saldo inicial y saldo al cierre',
-        'El inicial es lo que estaba pendiente al empezar el mes. El cierre es lo que sigue pendiente después de los movimientos del mes.',
-      ),
-      (
-        'Nuevas deudas y préstamos',
-        'Suma lo que los clientes dejaron fiado, los préstamos que recibieron y las deudas anteriores registradas por primera vez.',
-      ),
-      (
-        'Abonos',
-        'Son pagos de deudas. Aumentan el dinero disponible y reducen lo que te deben, sin volver a sumar una venta.',
+        'Dependencia',
+        'Parte de los egresos totales que pagaste personalmente. Se excluyen los préstamos.',
       ),
       investmentHelp,
       (
@@ -155,6 +169,24 @@ const balanceHelpSections = <(String, List<BalanceTerm>)>[
       (
         'Devuelto al propietario',
         'Es lo que recuperaste de tu inversión durante el mes. Reduce el saldo que Valinor te debe.',
+      ),
+    ],
+  ),
+  (
+    'Cartera',
+    [
+      debtsHelp,
+      (
+        'Saldo inicial y saldo al cierre',
+        'El inicial es lo que estaba pendiente al empezar el mes. El cierre es lo que sigue pendiente después de los movimientos del mes.',
+      ),
+      (
+        'Nuevas deudas y préstamos',
+        'Suma lo que los clientes dejaron fiado, los préstamos que recibieron y las deudas anteriores registradas por primera vez.',
+      ),
+      (
+        'Abonos',
+        'Son pagos de deudas. Aumentan el dinero disponible y reducen lo que te deben, sin volver a sumar una venta.',
       ),
     ],
   ),

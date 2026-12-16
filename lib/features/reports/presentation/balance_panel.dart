@@ -1,9 +1,13 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import '../domain/reports_store.dart' show reportSum;
 import '../../inventory/presentation/inventory_widgets.dart';
 import '../../workspace/domain/business_profile.dart';
 import '../domain/monthly_balance.dart';
 import 'balance_help.dart';
+import '../../../core/domain/money.dart';
+import '../../../core/presentation/grouped_number_formatter.dart';
+part 'balance_details.dart';
 
 const _green = Color(0xff08745b),
     _red = Color(0xffb34831),
@@ -52,6 +56,83 @@ class _BalancePanelState extends State<BalancePanel> {
   late Future<List<BalanceMonth>> _read;
   DateTime? _selected;
   int _tab = 0;
+  Future<void> _editGoal(BalanceMonth month) async {
+    final form = GlobalKey<FormState>();
+    final profile = widget.profile;
+    int? amount;
+    final accepted = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        scrollable: true,
+        title: Text(
+          'Meta de ${_month(month).toLowerCase()} ${month.date.year}',
+        ),
+        content: Form(
+          key: form,
+          child: TextFormField(
+            autofocus: true,
+            initialValue: month.goal == null
+                ? ''
+                : Money.fromMinorUnits(
+                    month.goal!,
+                    currency: profile.currencyCode,
+                    scale: profile.moneyScale,
+                  ).formatEsCo(),
+            decoration: const InputDecoration(labelText: 'Ganancia deseada'),
+            inputFormatters: [const GroupedNumberFormatter()],
+            validator: (value) {
+              try {
+                amount = Money.parseEsCo(
+                  value ?? '',
+                  currency: profile.currencyCode,
+                  scale: profile.moneyScale,
+                ).minorUnits;
+                if (amount! > 0) return null;
+              } on Exception {
+                amount = null;
+              } on RangeError {
+                amount = null;
+              }
+              return 'Ingresa un monto positivo válido.';
+            },
+          ),
+        ),
+        actions: [
+          if (month.goal != null)
+            TextButton(
+              onPressed: () {
+                amount = null;
+                Navigator.pop(dialog, true);
+              },
+              child: const Text('Quitar meta'),
+            ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialog, false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () {
+              if (form.currentState!.validate()) Navigator.pop(dialog, true);
+            },
+            child: const Text('Guardar meta'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || accepted != true) return;
+    try {
+      await (widget.store as GoalStore).saveGoal(month.date, amount);
+      if (mounted) setState(() => month.goal = amount);
+    } on Exception {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('No se pudo guardar la meta.')),
+        );
+      }
+    }
+  }
+
+  bool _full = false;
   @override
   void initState() {
     super.initState();
@@ -91,9 +172,11 @@ class _BalancePanelState extends State<BalancePanel> {
           months.where((v) => v.date == _selected).firstOrNull ?? months.last;
       final year = m.date.year;
       final annual = months.where((v) => v.date.year == year).toList();
-      final before = months
-          .where((v) => v.date == DateTime.utc(year, m.date.month - 1))
-          .firstOrNull;
+      final before = m.current && !_full && m.previousCut != null
+          ? m.previousCut
+          : months
+                .where((v) => v.date == DateTime.utc(year, m.date.month - 1))
+                .firstOrNull;
       void choose(BalanceMonth v) => setState(() => _selected = v.date);
       final info = [
         if (m.current) 'Mes en curso hasta el día ${m.days}.',
@@ -184,6 +267,25 @@ class _BalancePanelState extends State<BalancePanel> {
                 ),
             ],
           ),
+          if (before != null)
+            Wrap(
+              spacing: 10,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                if (m.current && m.previousCut != null)
+                  for (final full in [false, true])
+                    ChoiceChip(
+                      label: Text(
+                        full ? 'Mes anterior completo' : 'Mismo período',
+                      ),
+                      selected: full == _full,
+                      onSelected: (_) => setState(() => _full = full),
+                    ),
+                Text(
+                  'Comparación con ${_month(before).toLowerCase()} ${before.date.year} · días 1 a ${before.days}${before.current ? ' al mismo corte' : ''}',
+                ),
+              ],
+            ),
           if (info.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(top: 10),
@@ -192,53 +294,31 @@ class _BalancePanelState extends State<BalancePanel> {
           const SizedBox(height: 12),
           ...switch (_tab) {
             0 => [
+              _diagnosis(m, before),
+              const SizedBox(height: 10),
               _cards(m, before),
               _section(
-                'Ventas, egresos y flujo · $year',
-                'Cada mes tiene una barra verde para las ventas y una roja para los egresos. Las rayas indican ventas estimadas. La línea azul muestra cuánto cambió el dinero disponible. Si baja de cero, salió más dinero del que entró. Pulsa un mes para ver sus cifras.',
-                _chart(annual, m, choose, [
-                  ('Ventas', _green, (v) => v.sales),
-                  ('Egresos', _red, (v) => v.outflows),
-                  ('Flujo neto', _blue, (v) => v.flow),
-                ], bars: 2),
-              ),
-              _section(
-                'Autosostenibilidad · ${_month(m)}',
-                '¿Alcanzó lo que cobraste para mantener la tienda? Se suman los cobros y abonos y se resta lo que costó operar, incluso lo que pagaste de tu bolsillo. Un valor positivo indica cuánto sobró y uno negativo cuánto faltó. Se excluyen los préstamos personales y las devoluciones de inversión.',
+                'Inventario al cierre',
+                'El costo corresponde a las unidades que quedan. El PVP estima cuánto sumarían si las vendieras al precio registrado al corte, sin descuentos.',
                 Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    _line(
-                      'Disponible tras cubrir la operación',
-                      money(m.selfFunded),
-                      bold: true,
-                    ),
-                    const Text(
-                      'Cobros de ventas y abonos menos egresos y aportes del propietario para operar. Excluye préstamos personales y devoluciones de inversión. Un valor negativo indica un faltante.',
-                    ),
-                    const Divider(),
-                    _line(
-                      'Cobros de ventas',
-                      money(m.complete && m.activity ? m.receipts : null),
-                    ),
-                    _line(
-                      'Abonos de deudores',
-                      money(m.complete && m.activity ? m.payments : null),
-                    ),
-                    _line(
-                      'Devolución de inversión',
-                      money(m.complete && m.activity ? m.refunds : null),
-                    ),
-                    _line(
-                      'Disponible al cierre',
-                      money(m.available),
-                      bold: true,
-                    ),
-                    const Text(
-                      'El flujo descuenta egresos y devoluciones de inversión. Los traslados internos se excluyen. El disponible suma Caja, Nequi y Caja mayor.',
-                    ),
+                    _line('Al costo', money(m.stockCost), bold: true),
+                    _line('Al PVP · estimado', money(m.stockRetail)),
+                    if (m.stockRetail == null)
+                      const Text(
+                        'Faltan movimientos o precios para valorar todo el inventario al PVP.',
+                      ),
                   ],
                 ),
+              ),
+              _section(
+                'Ventas, egresos y flujo · $year',
+                'Cada mes tiene una barra verde para las ventas y una roja para los egresos totales. Las rayas indican ventas estimadas. La línea azul muestra cuánto cambió el dinero disponible. Si baja de cero, salió más dinero del que entró. Pulsa un mes para ver sus cifras.',
+                _chart(annual, m, choose, [
+                  ('Ventas', _green, (v) => v.sales),
+                  ('Egresos totales', _red, (v) => v.totalOut),
+                  ('Flujo neto', _blue, (v) => v.flow),
+                ], bars: 2),
               ),
               _section(
                 'Comparación mensual',
@@ -299,7 +379,7 @@ class _BalancePanelState extends State<BalancePanel> {
               ),
               _section(
                 'Ventas por medio de pago',
-                'Cada barra muestra cuánto vendiste por ese medio y el porcentaje del total. Si el cliente dividió el pago, cada parte cuenta en su medio. Lo fiado aparece en Deudas y los abonos posteriores se ven en Capital.',
+                'Cada barra muestra cuánto vendiste por ese medio y el porcentaje del total. Si el cliente dividió el pago, cada parte cuenta en su medio. Lo fiado aparece en Deudas y los abonos posteriores se ven en Cartera.',
                 _bars(m.salesByPayment, _blue),
               ),
               _section(
@@ -317,19 +397,35 @@ class _BalancePanelState extends State<BalancePanel> {
               ),
             ],
             2 => [
+              _outgoing(m, before),
+              _section(
+                'Pagado con Inversión',
+                'Gastos, compras y eventos que pagaste de tu bolsillo, sin préstamos personales.',
+                _bars(
+                  {...m.fundedByType}..remove('Préstamos personales'),
+                  _gold,
+                ),
+              ),
               _section(
                 'Egresos de Caja y Nequi · ${_month(m)}',
                 'Cada barra agrupa lo que pagaste por un motivo. El porcentaje muestra qué parte del total representa. Las correcciones de compras pueden reducir el gasto. Si pagaste el arriendo con Inversión, lo verás en los gastos de la ganancia estimada.',
                 Column(
                   children: [
-                    _line('Total de egresos', money(m.outflows), bold: true),
+                    _line(
+                      'Total de Caja y Nequi',
+                      money(m.outflows),
+                      bold: true,
+                    ),
                     _bars(m.expensesByType, _red),
                     const Text(
-                      'Incluye compras con sus correcciones, gastos y pagos de eventos. Las devoluciones de inversión se presentan en Capital.',
+                      'Incluye compras con sus correcciones, gastos y pagos de eventos. Las devoluciones se presentan en Inversión.',
                     ),
                   ],
                 ),
               ),
+            ],
+            3 => [
+              _goal(m),
               _section(
                 'Ganancia estimada',
                 'El resultado operativo es lo que queda de las ventas tras descontar los productos vendidos, los gastos y los costos de eventos. Incluye gastos pagados con Inversión y ajustes de inventario. El margen expresa el resultado como porcentaje de las ventas. Si es negativo, hubo una pérdida según los costos registrados.',
@@ -340,9 +436,27 @@ class _BalancePanelState extends State<BalancePanel> {
                       'Costo de lo vendido',
                       money(m.profit == null ? null : m.cost),
                     ),
+                    _line('Ganancia bruta', money(m.gross), bold: true),
                     _line(
                       'Gastos y costos de eventos',
-                      money(m.profit == null ? null : m.expenses),
+                      money(m.profit == null ? null : m.overhead),
+                    ),
+                    _line(
+                      'Antes de ajustes',
+                      money(m.beforeAdjustment),
+                      bold: true,
+                    ),
+                    _line(
+                      'Ajustes positivos',
+                      money(m.profit == null ? null : m.additions),
+                    ),
+                    _line(
+                      'Ajustes negativos',
+                      money(m.profit == null ? null : -m.removals),
+                    ),
+                    _line(
+                      'Impacto neto de ajustes',
+                      money(m.profit == null ? null : m.adjustment),
                     ),
                     _line('Resultado operativo', money(m.profit), bold: true),
                     _line(
@@ -360,6 +474,78 @@ class _BalancePanelState extends State<BalancePanel> {
                   ],
                 ),
               ),
+              _section(
+                'Autosostenibilidad · ${_month(m)}',
+                '¿Alcanzó lo que cobraste para mantener la tienda? Se suman los cobros y abonos y se resta lo que costó operar, incluso lo que pagaste de tu bolsillo. Un valor positivo indica cuánto sobró y uno negativo cuánto faltó. Se excluyen los préstamos personales y las devoluciones de inversión.',
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    _line(
+                      'Disponible tras cubrir la operación',
+                      money(m.selfFunded),
+                      bold: true,
+                    ),
+                    const Text(
+                      'Cobros de ventas y abonos menos los egresos totales para operar, incluidos los pagados con Inversión. Excluye préstamos personales y devoluciones de inversión. Un valor negativo indica un faltante.',
+                    ),
+                    const Divider(),
+                    _line(
+                      'Cobros de ventas',
+                      money(m.complete && m.activity ? m.receipts : null),
+                    ),
+                    _line(
+                      'Abonos de deudores',
+                      money(m.complete && m.activity ? m.payments : null),
+                    ),
+                    _line(
+                      'Devolución de inversión',
+                      money(m.complete && m.activity ? m.refunds : null),
+                    ),
+                    _line(
+                      'Disponible al cierre',
+                      money(m.available),
+                      bold: true,
+                    ),
+                    const Text(
+                      'El flujo descuenta solo los egresos de Caja y Nequi y las devoluciones de inversión. Los traslados internos se excluyen. El disponible suma Caja, Nequi y Caja mayor.',
+                    ),
+                  ],
+                ),
+              ),
+            ],
+            4 => [
+              _section(
+                'Inversión por recuperar · $year',
+                'Cada punto muestra cuánto dinero te queda por recuperar al cierre del mes. Si pagas algo para Valinor con tu dinero, el saldo sube. Cuando Valinor te devuelve dinero, baja. Pulsa un mes para ver los aportes y devoluciones.',
+                Column(
+                  children: [
+                    _chart(annual, m, choose, [
+                      ('Aportes', _gold, (v) => v.tracked ? v.funding : null),
+                      ('Devuelto', _green, (v) => v.tracked ? v.refunds : null),
+                      ('Pendiente', _blue, (v) => v.investmentEnd),
+                    ], bars: 2),
+                    _line('Inversión inicial', money(m.investmentStart)),
+                    _line(
+                      'Aportes netos de correcciones',
+                      money(m.tracked && m.activity ? m.funding : null),
+                    ),
+                    _line(
+                      'Devuelto al propietario',
+                      money(m.tracked && m.activity ? m.refunds : null),
+                    ),
+                    _line(
+                      'Inversión al cierre',
+                      money(m.investmentEnd),
+                      bold: true,
+                    ),
+                    if (m.investmentStart == null && m.investmentEnd != null)
+                      const Text(
+                        'El saldo final incluye la apertura de inversión del mes.',
+                      ),
+                  ],
+                ),
+              ),
+              _invest(m),
             ],
             _ => [
               _section(
@@ -380,35 +566,6 @@ class _BalancePanelState extends State<BalancePanel> {
                       money(m.complete && m.activity ? m.payments : null),
                     ),
                     _line('Saldo al cierre', money(m.debtEnd), bold: true),
-                  ],
-                ),
-              ),
-              _section(
-                'Inversión por recuperar · $year',
-                'Cada punto muestra cuánto dinero te queda por recuperar al cierre del mes. Si pagas algo para Valinor con tu dinero, el saldo sube. Cuando Valinor te devuelve dinero, baja. Pulsa un mes para ver los aportes y devoluciones.',
-                Column(
-                  children: [
-                    _chart(annual, m, choose, [
-                      ('Saldo al cierre', _gold, (v) => v.investmentEnd),
-                    ]),
-                    _line('Inversión inicial', money(m.investmentStart)),
-                    _line(
-                      'Aportes netos de correcciones',
-                      money(m.tracked && m.activity ? m.funding : null),
-                    ),
-                    _line(
-                      'Devuelto al propietario',
-                      money(m.tracked && m.activity ? m.refunds : null),
-                    ),
-                    _line(
-                      'Inversión al cierre',
-                      money(m.investmentEnd),
-                      bold: true,
-                    ),
-                    if (m.investmentStart == null && m.investmentEnd != null)
-                      const Text(
-                        'El saldo final incluye la apertura de inversión del mes.',
-                      ),
                   ],
                 ),
               ),
@@ -471,8 +628,8 @@ class _BalancePanelState extends State<BalancePanel> {
   );
   Widget _cards(BalanceMonth m, BalanceMonth? previous) => LayoutBuilder(
     builder: (context, box) {
-      final cols = box.maxWidth >= 780
-          ? 3
+      final cols = box.maxWidth >= 1000
+          ? 4
           : box.maxWidth >= 445
           ? 2
           : 1;
@@ -486,16 +643,14 @@ class _BalancePanelState extends State<BalancePanel> {
         final compare =
             value != null &&
             prior != null &&
-            prior != 0 &&
             previous != null &&
-            (closing ||
-                (!m.partial &&
-                    !previous.partial &&
-                    !m.current &&
-                    m.historical == previous.historical));
+            (closing || _comparable(m, previous));
         final change = compare
             ? BigInt.from(value) - BigInt.from(prior)
             : BigInt.zero;
+        final reverse = term == investmentHelp || term == debtsHelp;
+        final neutral =
+            term == totalHelp || term == outflowsHelp || change == BigInt.zero;
         return Container(
           width: (box.maxWidth - 10 * (cols - 1)) / cols,
           padding: const EdgeInsets.all(14),
@@ -532,16 +687,17 @@ class _BalancePanelState extends State<BalancePanel> {
                 ),
               ),
               Text(
-                compare
-                    ? '${change > BigInt.zero ? '+' : ''}${_percent(change, BigInt.from(prior))} vs. mes anterior'
-                    : closing
-                    ? 'Saldo al corte'
-                    : m.current
-                    ? 'Mes en curso'
-                    : m.estimated > 0 && term == netSalesHelp
-                    ? 'Incluye estimaciones'
-                    : '${_month(m)} ${m.date.year}',
+                'Anterior · ${money(prior)}',
                 style: Theme.of(context).textTheme.bodySmall,
+              ),
+              Text(
+                compare ? _variation(change, prior) : 'Sin comparación',
+                style: TextStyle(
+                  fontWeight: FontWeight.w600,
+                  color: neutral || !compare
+                      ? null
+                      : (change.isNegative == reverse ? _green : _red),
+                ),
               ),
             ],
           ),
@@ -553,9 +709,17 @@ class _BalancePanelState extends State<BalancePanel> {
         runSpacing: 10,
         children: [
           card(netSalesHelp, m.sales, previous?.sales, _green),
-          card(outflowsHelp, m.outflows, previous?.outflows, _red),
+          card(totalHelp, m.totalOut, previous?.totalOut, _red),
+          card(
+            availableHelp,
+            m.available,
+            previous?.available,
+            _green,
+            closing: true,
+          ),
           card(flowHelp, m.flow, previous?.flow, _blue),
           card(profitHelp, m.profit, previous?.profit, _green),
+          card(sustainabilityHelp, m.selfFunded, previous?.selfFunded, _blue),
           card(debtsHelp, m.debtEnd, previous?.debtEnd, _gold, closing: true),
           card(
             investmentHelp,
@@ -613,7 +777,7 @@ class _BalancePanelState extends State<BalancePanel> {
         for (final label in [
           'Mes',
           'Ventas',
-          'Egresos',
+          'Egresos totales',
           'Flujo',
           'Ganancia est.',
           'Datos',
@@ -627,7 +791,7 @@ class _BalancePanelState extends State<BalancePanel> {
             onSelectChanged: (_) => choose(v),
             cells: [
               DataCell(Text(_month(v))),
-              for (final n in [v.sales, v.outflows, v.flow, v.profit])
+              for (final n in [v.sales, v.totalOut, v.flow, v.profit])
                 DataCell(Text(money(n))),
               DataCell(Text(_status(v))),
             ],
@@ -668,7 +832,9 @@ class _BalancePanelState extends State<BalancePanel> {
                   Text(s.$1),
                 ],
               ),
-            if (bars > 0 && list.any((v) => v.estimated > 0))
+            if (bars > 0 &&
+                series.first.$2 == _green &&
+                list.any((v) => v.estimated > 0))
               const Text(
                 'Rayas = ventas estimadas',
                 style: TextStyle(color: _gold),
@@ -795,7 +961,7 @@ class _Plot extends CustomPainter {
             math.max(zero, point.dy),
           );
           canvas.drawRect(rect, ink);
-          if (i == 0 && months[j].estimated > 0) {
+          if (i == 0 && colors[i] == _green && months[j].estimated > 0) {
             canvas.save();
             canvas.clipRect(rect);
             for (double dy = rect.top; dy < rect.bottom + width; dy += 6) {

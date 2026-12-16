@@ -4,6 +4,10 @@ abstract interface class BalanceStore {
   Future<List<BalanceMonth>> loadBalance(DateTime nowUtc);
 }
 
+abstract interface class GoalStore {
+  Future<void> saveGoal(DateTime month, int? amount);
+}
+
 DateTime bogotaTime(DateTime at) =>
     at.toUtc().subtract(const Duration(hours: 5));
 DateTime monthOf(DateTime local) => DateTime.utc(local.year, local.month);
@@ -20,6 +24,24 @@ class BalanceMonth {
   final DateTime date;
   final int days;
   final bool current;
+  BalanceMonth? previousCut;
+  int? goal, stockCost, stockRetail, openingInvestment, allFunding, allRefunds;
+  int additions = 0, removals = 0;
+  final fundedByType = <String, int>{};
+  int get operatingFunding => reportSum([funding, -loans]);
+  int? get totalOut =>
+      outflows == null ? null : reportSum([outflows!, operatingFunding]);
+  int? get gross => profit == null ? null : reportSum([sales ?? 0, -cost]);
+  int get adjustment => reportSum([additions, -removals]);
+  int get overhead => reportSum([expenses, adjustment]);
+  int? get beforeAdjustment =>
+      profit == null ? null : reportSum([profit!, -adjustment]);
+  Map<String, int> get combined => {
+    for (final key in {...expensesByType.keys, ...fundedByType.keys})
+      if (key != 'Préstamos personales')
+        key: reportSum([expensesByType[key] ?? 0, fundedByType[key] ?? 0]),
+  };
+  int _opening = 0;
   bool tracked = false, partial = false;
   int estimated = 0, missing = 0, missingOut = 0;
   int? debtStart, debtEnd, investmentStart, investmentEnd, available;
@@ -153,7 +175,15 @@ class BalanceBuilder {
   }
   final DateTime now; // Bogotá wall clock encoded as UTC, as in ReportPeriod.
   final months = <DateTime, BalanceMonth>{};
-  BalanceMonth? _at(DateTime at) => months[monthOf(bogotaTime(at))];
+  BalanceMonth? _at(DateTime at) {
+    final local = bogotaTime(at);
+    return local.isBefore(
+          DateTime.utc(now.year, now.month, now.day, now.hour, now.minute + 1),
+        )
+        ? months[monthOf(local)]
+        : null;
+  }
+
   void historicalOutflow(DateTime at, int? amount) {
     _at(at)?._outflow('Egresos históricos', amount);
   }
@@ -165,18 +195,36 @@ class BalanceBuilder {
     required bool debt,
     required bool investment,
     required bool cash,
+    String? reason,
+    bool stockAdjustment = false,
   }) {
     final m = _at(at);
     if (m == null) return;
+    if (stockAdjustment) {
+      if (debitMinusCredit.isNegative) {
+        m.additions = reportMinor(BigInt.from(m.additions) - debitMinusCredit);
+      } else {
+        m.removals = reportMinor(BigInt.from(m.removals) + debitMinusCredit);
+      }
+    }
     if (debt) m._debt += debitMinusCredit;
     if (cash) m._cash += debitMinusCredit;
     if (investment) {
       m._investment -= debitMinusCredit;
-      if (type == 'investment_opening') return;
+      if (type == 'investment_opening') {
+        m._opening = reportMinor(BigInt.from(m._opening) - debitMinusCredit);
+        return;
+      }
       if (type == 'investment_refund') {
         m._refunds.add(reportMinor(debitMinusCredit));
       } else {
         m._funding.add(reportMinor(-debitMinusCredit));
+        m._add(m.fundedByType, switch (type) {
+          'debtor_loan' => 'Préstamos personales',
+          'investment_purchase' || 'purchase_correction_funding' => 'Compras',
+          'event_creation' || 'event_correction_payment' => 'Eventos',
+          _ => reason ?? 'Otros',
+        }, reportMinor(-debitMinusCredit));
         if (type == 'debtor_loan') m._loans.add(reportMinor(-debitMinusCredit));
       }
     }
@@ -276,6 +324,7 @@ class BalanceBuilder {
     }
     var debt = BigInt.zero, investment = BigInt.zero, cash = BigInt.zero;
     final start = bogotaTime(nativeFrom);
+    int initial = 0, paid = 0, recovered = 0;
     for (final m in months.values) {
       final next = DateTime.utc(m.date.year, m.date.month + 1);
       m.tracked = next.isAfter(start);
@@ -296,6 +345,12 @@ class BalanceBuilder {
       investment += m._investment;
       cash += m._cash;
       if (m.tracked) {
+        initial = reportSum([initial, m._opening]);
+        paid = reportSum([paid, m.funding]);
+        recovered = reportSum([recovered, m.refunds]);
+        m.openingInvestment = initial;
+        m.allFunding = paid;
+        m.allRefunds = recovered;
         m.debtEnd = reportMinor(debt);
         m.available = reportMinor(cash);
         m.investmentEnd = reportMinor(investment);

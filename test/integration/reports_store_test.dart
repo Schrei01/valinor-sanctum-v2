@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:valinor_sanctum_2/core/infrastructure/database/app_database.dart';
@@ -115,6 +116,40 @@ void main() {
   };
 
   test(
+    'monthly goals persist per month outside the database and stock uses cutoff prices',
+    () async {
+      final dir = await Directory('tmp').createTemp('goals-');
+      final disk = await AppDatabase.open(
+        path: dir.absolute.uri.resolve('goal.sqlite3').toFilePath(),
+      );
+      try {
+        await fixture(disk);
+        final store = SqliteReportsStore(disk);
+        final month = DateTime.utc(2026, 12);
+        final tomorrow = DateTime.now().toUtc().add(const Duration(days: 1));
+        final now = tomorrow.isAfter(DateTime.utc(2027))
+            ? tomorrow
+            : DateTime.utc(2027);
+        await store.saveGoal(month, 10000);
+        await store.saveGoal(month, 20000);
+        final history = await SqliteReportsStore(disk).loadBalance(now);
+        expect(history.singleWhere((m) => m.date == month).goal, 20000);
+        expect(history.where((m) => m.goal != null).length, 1);
+        expect(history.last.stockCost, 10001);
+        expect(history.last.stockRetail, 100000);
+        await store.saveGoal(month, null);
+        expect(
+          (await store.loadBalance(now)).every((m) => m.goal == null),
+          isTrue,
+        );
+      } finally {
+        await disk.close();
+        await dir.delete(recursive: true);
+      }
+    },
+  );
+
+  test(
     'monthly admin balance matches reports, uses local cutoffs and never writes',
     () async {
       await sell('last-nov', date: DateTime.utc(2026, 12, 1, 4, 59, 59));
@@ -141,10 +176,19 @@ void main() {
       expect(history.first.available, isNull);
       final nov = history[history.length - 2], dec = history.last;
       expect(nov.sales, 10000);
+      expect(nov.stockCost, 9000);
+      expect(dec.stockCost, 8000);
+      expect(dec.previousCut!.stockCost, 10001);
       expect(nov.ticket, 10000);
       expect(nov.flow, 10000);
       expect(nov.profit, 8999);
       expect(dec.days, 3);
+      expect(dec.previousCut!.days, 3);
+      expect(dec.previousCut!.sales, isNull);
+      expect(dec.fundedByType, {'Arriendo': 2000});
+      expect(dec.totalOut, 2000);
+      expect(dec.gross, 11000);
+      expect(dec.allFunding, 2000);
       expect(dec.sales, 12000);
       expect(dec.dailyAverage, 4000);
       expect(dec.bestDay, 1);

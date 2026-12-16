@@ -1,4 +1,7 @@
 import 'dart:convert';
+import 'dart:io';
+import 'dart:math' as math;
+import 'monthly_stock.dart';
 import '../../../core/infrastructure/database/app_database.dart';
 import '../../legacy_conversion/domain/legacy_time.dart';
 import '../../treasury/domain/legacy_treasury_snapshot.dart';
@@ -7,9 +10,26 @@ import '../domain/monthly_balance.dart';
 import '../../../core/infrastructure/database/investment_ledger.dart';
 
 /// Pure read model. A single SQLite transaction supplies every report section.
-class SqliteReportsStore implements ReportsStore, BalanceStore {
+class SqliteReportsStore implements ReportsStore, BalanceStore, GoalStore {
   SqliteReportsStore(this.database);
   final AppDatabase database;
+  File _goalFile(DateTime month) =>
+      File('${database.database.path}.meta-${month.year}-${month.month}');
+  @override
+  Future<void> saveGoal(DateTime month, int? amount) async {
+    if (database.database.path == ':memory:' ||
+        (amount != null && amount <= 0)) {
+      throw ArgumentError();
+    }
+    final target = _goalFile(month);
+    if (amount == null) {
+      if (await target.exists()) await target.delete();
+      return;
+    }
+    final next = File('${target.path}.tmp');
+    await next.writeAsString('$amount', flush: true);
+    await next.rename(target.path);
+  }
 
   @override
   Future<ReportsSnapshot> load(ReportPeriod period) => _read(period);
@@ -19,13 +39,36 @@ class SqliteReportsStore implements ReportsStore, BalanceStore {
     final local = bogotaTime(nowUtc);
     if (local.isBefore(balanceStart)) return const [];
     final builder = BalanceBuilder(local);
-    await _read(ReportPeriod.timed(start: balanceStart, end: local), builder);
+    final lastDay = DateTime.utc(local.year, local.month, 0);
+    final cut = BalanceBuilder(
+      DateTime.utc(
+        lastDay.year,
+        lastDay.month,
+        math.min(local.day, lastDay.day),
+        local.day > lastDay.day ? 23 : local.hour,
+        local.day > lastDay.day ? 59 : local.minute,
+      ),
+    );
+    await _read(ReportPeriod.timed(start: balanceStart, end: local), [
+      builder,
+      if (cut.months.isNotEmpty) cut,
+    ]);
+    builder.months.values.last.previousCut = cut.months.values.lastOrNull;
+    if (database.database.path != ':memory:') {
+      for (final m in builder.months.values) {
+        final f = _goalFile(m.date);
+        if (await f.exists()) {
+          final goal = int.tryParse(await f.readAsString());
+          if (goal != null && goal > 0) m.goal = goal;
+        }
+      }
+    }
     return builder.months.values.toList(growable: false);
   }
 
   Future<ReportsSnapshot> _read(
     ReportPeriod period, [
-    BalanceBuilder? balance,
+    List<BalanceBuilder> builders = const [],
   ]) => database.database.transaction((txn) async {
     final profile = await txn.query('app_profile');
     if (profile.length != 1 ||
@@ -142,6 +185,10 @@ JOIN journal_entries entry ON entry.document_id=document.id AND entry.status='po
       for (final r in supplierRows) r['document_id'] as String: r,
     };
 
+    final ownerExpenses = await txn.query('investment_expenses');
+    final reasons = {
+      for (final e in ownerExpenses) e['document_id']: e['reason'] as String,
+    };
     final opening = <String, BigInt>{}, closing = <String, BigInt>{};
     var debtOpening = BigInt.zero, debtClosing = BigInt.zero;
     final grouped = <(String, String), _CashMovement>{};
@@ -160,14 +207,20 @@ JOIN journal_entries entry ON entry.document_id=document.id AND entry.status='po
         if (date.isBefore(period.startUtc)) debtOpening += amount;
       }
       final cashId = row['cash_id'] as String?;
-      balance?.journal(
-        date,
-        row['type'] as String,
-        amount,
-        debt: isDebt,
-        investment: row['account_id'] == InvestmentLedger.accountId,
-        cash: roles.containsKey(cashId),
-      );
+      for (final balance in builders) {
+        balance.journal(
+          date,
+          row['type'] as String,
+          amount,
+          debt: isDebt,
+          investment: row['account_id'] == InvestmentLedger.accountId,
+          cash: roles.containsKey(cashId),
+          reason: reasons[row['document_id']],
+          stockAdjustment:
+              row['type'] == 'stock_adjustment' &&
+              row['ledger_class'] == 'expense',
+        );
+      }
       if (cashId != null) {
         closing[cashId] = (closing[cashId] ?? BigInt.zero) + amount;
         if (date.isBefore(period.startUtc)) {
@@ -407,7 +460,6 @@ ORDER BY document.occurred_at_utc,document.id,line.sequence''',
           note: op['note'] as String? ?? '',
         ),
     ];
-    final ownerExpenses = await txn.query('investment_expenses');
     for (final expense in ownerExpenses) {
       treasuryByDoc[expense['document_id'] as String] = expense;
     }
@@ -650,10 +702,12 @@ JOIN journal_entries entry ON entry.document_id=document.id AND entry.status='po
         } on LegacyTreasuryFormatException {
           /* Preserve unknown amounts. */
         }
-        balance?.historicalOutflow(
-          date,
-          amount == null || amount < 0 ? null : amount,
-        );
+        for (final balance in builders) {
+          balance.historicalOutflow(
+            date,
+            amount == null || amount < 0 ? null : amount,
+          );
+        }
         if (amount == null || amount < 0) {
           unpricedOutflows[group]++;
         } else {
@@ -934,13 +988,14 @@ JOIN journal_entries entry ON entry.document_id=document.id AND entry.status='po
       warnings: warnings,
     );
     result.validate();
-    if (balance != null) {
+    for (final balance in builders) {
       await balance.finish(
         result,
         coverage ?? _date(profile.single['created_at_utc']),
         historical,
       );
     }
+    if (builders.isNotEmpty) await loadMonthlyStock(txn, builders);
     return result;
   });
 

@@ -24,6 +24,17 @@ void main() {
       entry(dec, 'investment_refund', 3000);
       entry(dec, 'debtor_loan', -9000);
       entry(dec, 'debtor_loan', 9000, debt: true);
+      for (final value in [-250, 1250]) {
+        builder.journal(
+          nov,
+          'stock_adjustment',
+          BigInt.from(value),
+          debt: false,
+          investment: false,
+          cash: false,
+          stockAdjustment: true,
+        );
+      }
       ReportMovement move(
         String id,
         DateTime date,
@@ -80,7 +91,17 @@ void main() {
           ),
         ],
         transfers: const [],
-        expenses: const [],
+        expenses: [
+          for (final value in [-250, 1250])
+            ReportExpense(
+              documentId: 'stock-$value',
+              occurredAtUtc: nov,
+              reason: 'Ajuste',
+              concept: 'Inventario',
+              amountMinor: value,
+              isEvent: false,
+            ),
+        ],
         debtChanges: const [],
         events: const [],
         debtOpeningMinor: null,
@@ -99,7 +120,13 @@ void main() {
       expect(first.salesByPayment, {'Efectivo': 4000, 'Deudas': 12000});
       expect(first.discounts, 4000);
       expect(first.expensesByType, {'Compras': 7000});
-      expect(first.profit, 10000);
+      expect(first.profit, 9000);
+      expect(first.gross, 10000);
+      expect(first.beforeAdjustment, 10000);
+      expect(first.overhead, 0);
+      expect(first.adjustment, -1000);
+      expect(first.additions, 250);
+      expect(first.removals, 1250);
       expect(first.flow, -3000);
       expect(first.debtEnd, 12000);
       expect(first.investmentEnd, 60000);
@@ -111,6 +138,11 @@ void main() {
       expect(second.profit, 0);
       expect(second.selfFunded, 12000);
       expect(second.investmentEnd, 66000);
+      expect(second.openingInvestment, 60000);
+      expect(second.allFunding, 9000);
+      expect(second.allRefunds, 3000);
+      expect(second.totalOut, 0);
+      expect(second.combined, isEmpty);
       expect(builder.months.values.last.flow, isNull);
       expect(builder.months.values.last.investmentStart, 66000);
     },

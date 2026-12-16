@@ -7,7 +7,13 @@ import 'package:valinor_sanctum_2/features/reports/domain/reports_store.dart';
 import 'package:valinor_sanctum_2/features/workspace/domain/business_profile.dart';
 import 'administration_page_test.dart' show AdminFake;
 
-class _Source implements BalanceStore {
+class _Source implements BalanceStore, GoalStore {
+  int? saved;
+  @override
+  Future<void> saveGoal(DateTime month, int? amount) async {
+    saved = amount;
+  }
+
   int calls = 0;
   @override
   Future<List<BalanceMonth>> loadBalance(DateTime nowUtc) async {
@@ -59,11 +65,13 @@ class _Source implements BalanceStore {
       openingBalancesKnown: false,
       warnings: const [],
     );
-    return builder.finish(
+    final months = await builder.finish(
       data,
       DateTime.utc(2026, 10, 28),
       (_, _) async => null,
     );
+    months.last.previousCut = BalanceMonth(DateTime.utc(2026, 11), 14, true);
+    return months;
   }
 }
 
@@ -145,15 +153,21 @@ void main() {
         }
       }
 
+      await tap(find.text('Mes anterior completo'));
+      expect(find.textContaining('días 1 a 30'), findsOneWidget);
+      await tap(find.text('Mismo período'));
+      expect(find.textContaining('días 1 a 14'), findsOneWidget);
       await readHelp('Resumen', 'Si pagaste el arriendo con Inversión');
       await sectionHelp({
         'Ventas, egresos y flujo · 2026': 'línea azul',
-        'Autosostenibilidad · Diciembre': 'cuánto faltó',
+        'Inventario al cierre': 'unidades que quedan',
         'Comparación mensual': 'Cada fila',
       });
       for (final name in [
         'Ventas netas',
-        'Egresos',
+        'Egresos totales',
+        'Disponible',
+        'Autosostenibilidad',
         'Flujo neto',
         'Ganancia estimada',
         'Deudas por cobrar',
@@ -173,15 +187,19 @@ void main() {
       for (final (tab, label) in [
         'Ventas netas · Diciembre',
         'Egresos de Caja y Nequi · Diciembre',
+        'Meta de ganancia · Diciembre',
+        'Inversión por recuperar · 2026',
         'Deudas por cobrar · 2026',
       ].indexed) {
         await tap(find.byKey(ValueKey('balance-tab-${tab + 1}')));
         await readHelp(
-          ['Ventas', 'Egresos', 'Capital'][tab],
+          ['Ventas', 'Egresos', 'Rentabilidad', 'Inversión', 'Cartera'][tab],
           [
             'por cada cuenta cerrada',
-            'ajustes de inventario',
+            'pagaste por la mercancía',
+            'ajustes de inventario se muestran por separado',
             'recuperaste de tu inversión',
+            'pagos de deudas',
           ][tab],
         );
         await sectionHelp(
@@ -192,17 +210,32 @@ void main() {
               'Ventas por categoría': 'vendió en pesos',
               'Más vendidos · unidades': 'diez productos',
             },
+            {'Egresos de Caja y Nequi · Diciembre': 'correcciones de compras'},
             {
-              'Egresos de Caja y Nequi · Diciembre': 'correcciones de compras',
+              'Autosostenibilidad · Diciembre': 'cuánto faltó',
               'Ganancia estimada': 'El margen',
             },
-            {
-              'Deudas por cobrar · 2026': 'debían los clientes',
-              'Inversión por recuperar · 2026': 'queda por recuperar',
-            },
+            {'Inversión por recuperar · 2026': 'queda por recuperar'},
+            {'Deudas por cobrar · 2026': 'debían los clientes'},
           ][tab],
         );
         expect(find.text(label), findsOneWidget);
+        if (tab == 2) {
+          await tap(find.text('Definir meta'));
+          final field = find.descendant(
+            of: find.byType(AlertDialog),
+            matching: find.byType(TextFormField),
+          );
+          await tester.enterText(field, '0');
+          await tap(find.text('Guardar meta'));
+          expect(find.textContaining('monto positivo'), findsOneWidget);
+          await tester.enterText(field, '300000');
+          await tap(find.text('Guardar meta'));
+          expect(data.saved, 300000);
+          await tap(find.text('Editar meta'));
+          await tap(find.text('Quitar meta'));
+          expect(data.saved, isNull);
+        }
         if (tab == 0) expect(find.text('Bulk Magic'), findsOneWidget);
       }
       await tap(find.byKey(const ValueKey('balance-tab-0')));
