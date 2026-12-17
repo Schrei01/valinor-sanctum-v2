@@ -1,3 +1,4 @@
+import '../../../core/presentation/daily_alerts.dart';
 import 'package:flutter/material.dart';
 import '../domain/debtors_store.dart';
 
@@ -22,57 +23,50 @@ class DebtDeadlineAlert extends StatelessWidget {
       });
     if (due.isEmpty) return const SizedBox.shrink();
     String label(DebtorSummary p) => '${p.name} · ${p.deadlineNotice(now)}';
-    return Material(
+    return DailyAlertBanner(
+      id: 'debt-deadline-alert',
       color: const Color(0xffffe6b8),
-      child: ListTile(
-        key: const Key('debt-deadline-alert'),
-        dense: true,
-        leading: const Icon(Icons.schedule_outlined),
-        title: Text(
+      icon: Icons.schedule_outlined,
+      title:
           'Deudas por vencer · ${label(due.first)}${due.length > 1 ? " y ${due.length - 1} más" : ""}',
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-        ),
-        trailing: const Icon(Icons.chevron_right),
-        onTap: () => showDialog<void>(
-          context: context,
-          builder: (context) => AlertDialog(
-            title: const Text('Deudas por vencer'),
-            content: SizedBox(
-              width: 440,
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text(
-                      'Al cumplir 45 días con saldo pendiente, el crédito se bloquea hasta pagar toda la deuda.',
+      onOpen: () => showDialog<void>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Deudas por vencer'),
+          content: SizedBox(
+            width: 440,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Al cumplir 45 días con saldo pendiente, el crédito se bloquea hasta pagar toda la deuda.',
+                  ),
+                  const Divider(),
+                  for (final p in due)
+                    ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(p.name),
+                      subtitle: Text(p.deadlineNotice(now)!),
                     ),
-                    const Divider(),
-                    for (final p in due)
-                      ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: Text(p.name),
-                        subtitle: Text(p.deadlineNotice(now)!),
-                      ),
-                  ],
-                ),
+                ],
               ),
             ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context),
-                child: const Text('Cerrar'),
-              ),
-              FilledButton(
-                onPressed: () {
-                  Navigator.pop(context);
-                  onOpen();
-                },
-                child: const Text('Ver deudores'),
-              ),
-            ],
           ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Cerrar'),
+            ),
+            FilledButton(
+              onPressed: () {
+                Navigator.pop(context);
+                onOpen();
+              },
+              child: const Text('Ver deudores'),
+            ),
+          ],
         ),
       ),
     );

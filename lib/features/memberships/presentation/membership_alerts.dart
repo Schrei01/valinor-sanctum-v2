@@ -1,3 +1,4 @@
+import '../../../core/presentation/daily_alerts.dart';
 import 'package:flutter/material.dart';
 import '../domain/membership.dart';
 
@@ -32,16 +33,12 @@ class MembershipAlerts extends StatelessWidget {
                 : a.name.toLowerCase().compareTo(b.name.toLowerCase());
           });
     Widget banner(String key, String title, IconData icon, Color color) =>
-        Material(
-          key: ValueKey(key),
+        DailyAlertBanner(
+          id: key,
+          title: title,
+          icon: icon,
           color: color,
-          child: ListTile(
-            dense: true,
-            leading: Icon(icon),
-            title: Text(title, maxLines: 2, overflow: TextOverflow.ellipsis),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: onOpen,
-          ),
+          onOpen: onOpen,
         );
     String extra(int count) => count > 3 ? '; y ${count - 3} más' : '';
     return Column(

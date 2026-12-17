@@ -11,6 +11,7 @@ import '../features/events/presentation/events_page.dart';
 import 'dart:ui' show AppExitResponse;
 import 'package:flutter/material.dart';
 import '../core/presentation/valinor_logo.dart';
+import '../core/presentation/daily_alerts.dart';
 import '../features/workspace/application/workspace_controller.dart';
 import '../features/inventory/application/inventory_controller.dart';
 import '../features/inventory/presentation/catalog_page.dart';
@@ -390,26 +391,37 @@ class _WorkspaceShellState extends State<_WorkspaceShell> {
                           businessName: controller.profile?.businessName,
                           isProduction: widget.isProduction,
                         ),
-                        ValueListenableBuilder<List<DebtorSummary>>(
-                          valueListenable: _deadlinePeople,
-                          builder: (context, people, _) => DebtDeadlineAlert(
-                            people: people,
-                            now: DateTime.now().toUtc(),
-                            onOpen: () => _selectSection(3),
+                        DailyAlerts(
+                          databasePath: controller.databasePath,
+                          day: _lastMembershipDay,
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              ValueListenableBuilder<List<DebtorSummary>>(
+                                valueListenable: _deadlinePeople,
+                                builder: (context, people, _) =>
+                                    DebtDeadlineAlert(
+                                      people: people,
+                                      now: DateTime.now().toUtc(),
+                                      onOpen: () => _selectSection(3),
+                                    ),
+                              ),
+                              if (_quickSales != null)
+                                ListenableBuilder(
+                                  listenable: _quickSales!,
+                                  builder: (context, _) {
+                                    return MembershipAlerts(
+                                      members:
+                                          _quickSales!.snapshot?.memberships ??
+                                          [],
+                                      now: DateTime.now().toUtc(),
+                                      onOpen: () => _selectSection(7),
+                                    );
+                                  },
+                                ),
+                            ],
                           ),
                         ),
-                        if (_quickSales != null)
-                          ListenableBuilder(
-                            listenable: _quickSales!,
-                            builder: (context, _) {
-                              return MembershipAlerts(
-                                members:
-                                    _quickSales!.snapshot?.memberships ?? [],
-                                now: DateTime.now().toUtc(),
-                                onOpen: () => _selectSection(7),
-                              );
-                            },
-                          ),
                         Expanded(
                           child: IndexedStack(
                             index: _section,
@@ -756,7 +768,7 @@ class _Sidebar extends StatelessWidget {
                   ),
                   SizedBox(height: 6),
                   Text(
-                    isProduction ? 'Versión 1.20.0' : 'Versión 0.66.0',
+                    isProduction ? 'Versión 1.20.0' : 'Versión 0.66.1',
                     style: TextStyle(color: Colors.white60, fontSize: 12),
                   ),
                 ],
