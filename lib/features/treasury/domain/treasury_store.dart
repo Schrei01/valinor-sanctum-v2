@@ -1,6 +1,6 @@
 import '../../../core/domain/money.dart';
 
-enum TreasuryAccountRole { cash, nequi, reserve, other }
+enum TreasuryAccountRole { cash, nequi, reserve, card, other }
 
 /// A local monetary account. Balances come exclusively from posted journals.
 class TreasuryAccount {
@@ -25,6 +25,7 @@ class TreasuryMovement {
     required this.documentId,
     required this.occurredAtUtc,
     required this.concept,
+    this.feeMinor = 0,
     required this.amountMinor,
   });
   final String id;
@@ -33,6 +34,7 @@ class TreasuryMovement {
   final String documentId;
   final DateTime occurredAtUtc;
   final String concept;
+  final int feeMinor;
   final int amountMinor;
 }
 
@@ -61,6 +63,7 @@ class TreasurySnapshot {
 
   int get cashMinor => _sum({TreasuryAccountRole.cash});
   int get nequiMinor => _sum({TreasuryAccountRole.nequi});
+  int get cardMinor => _sum({TreasuryAccountRole.card});
   int get reserveMinor => _sum({TreasuryAccountRole.reserve});
   int get totalAvailableMinor => _sum({
     TreasuryAccountRole.cash,
@@ -69,12 +72,15 @@ class TreasurySnapshot {
   });
 
   int get totalPotentialMinor => treasuryCheckedMinor(
-    BigInt.from(totalAvailableMinor) + BigInt.from(receivablesMinor),
+    BigInt.from(totalAvailableMinor) +
+        BigInt.from(cardMinor) +
+        BigInt.from(receivablesMinor),
     'Total potencial',
   );
 
   int get totalMinor => treasuryCheckedMinor(
     BigInt.from(totalAvailableMinor) +
+        BigInt.from(cardMinor) +
         BigInt.from(receivablesMinor) -
         BigInt.from(investmentMinor),
     'Total',

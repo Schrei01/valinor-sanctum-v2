@@ -347,8 +347,12 @@ class _DebtorsPageState extends State<DebtorsPage> {
                 selected: _selectedId == p.id,
                 contentPadding: const EdgeInsets.symmetric(horizontal: 8),
                 title: Text(p.name),
+                isThreeLine: p.deadlineNotice(DateTime.now().toUtc()) != null,
                 subtitle: Text(
-                  '${_money(p.balanceMinor)}${p.isActive ? '' : ' · Fiado bloqueado'}',
+                  [
+                    '${_money(p.balanceMinor)}${p.isActive ? '' : ' · Fiado bloqueado'}',
+                    ?p.deadlineNotice(DateTime.now().toUtc()),
+                  ].join('\n'),
                 ),
                 onTap: widget.controller.busy ? null : () => _select(p.id),
               ),

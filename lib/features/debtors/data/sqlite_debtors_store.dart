@@ -173,6 +173,7 @@ JOIN journal_entries entry ON entry.document_id=document.id AND entry.status='po
         where: "status='prepared'",
         orderBy: 'prepared_at_utc,command_id',
       );
+      final deadlines = await SqliteCreditPolicy.deadlines(txn);
       return DebtorsSnapshot(
         debtors: people
             .map(
@@ -182,6 +183,7 @@ JOIN journal_entries entry ON entry.document_id=document.id AND entry.status='po
                 balanceMinor: _minor(balances[p['id']] ?? BigInt.zero),
                 isActive: p['is_active'] == 1,
                 hasOpening: p['has_opening'] == 1,
+                creditDeadline: deadlines[p['id']],
               ),
             )
             .toList(),
@@ -917,8 +919,8 @@ AND NOT EXISTS(SELECT 1 FROM quick_sale_requests request WHERE request.collectio
   ) => txn.rawQuery(
     '''SELECT option.*,cash.ledger_account_id,cash.name cash_account_name,method.code payment_method_code FROM quick_payment_options option
 JOIN cash_accounts cash ON cash.id=option.cash_account_id JOIN ledger_accounts ledger ON ledger.id=cash.ledger_account_id JOIN payment_methods method ON method.id=option.payment_method_id
-WHERE option.id IN('quick-default:EFECTIVO','quick-default:NEQUI') AND option.is_active=1 AND cash.is_active=1 AND cash.is_available=1 AND ledger.is_active=1
-AND ledger.class='asset' AND ledger.role='cash' AND method.is_active=1 ORDER BY option.id''',
+WHERE option.id IN('quick-default:EFECTIVO','quick-default:NEQUI','quick-default:DATAFONO') AND option.is_active=1 AND cash.is_active=1 AND cash.is_available=1 AND ledger.is_active=1
+AND ledger.class='asset' AND ledger.role='cash' AND method.is_active=1 ORDER BY option.id='quick-default:DATAFONO',option.id''',
   );
   static Future<Map<String, BigInt>> _balances(DatabaseExecutor txn) async {
     final rows = await txn.rawQuery(

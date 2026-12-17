@@ -36,7 +36,7 @@ List<QuickSaleLine> allocateAccountPayments(
 ) {
   final ids = <String>{};
   if (parts.isEmpty ||
-      parts.length > 3 ||
+      parts.length > 4 ||
       parts.any((p) => !ids.add(p.paymentOptionId) || p.amountMinor <= 0)) {
     throw const QuickSalesValidationException(
       'Revisa los importes del reparto de la cuenta.',

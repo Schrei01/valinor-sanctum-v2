@@ -91,6 +91,7 @@ class SqliteQuickSalesStore implements QuickSalesStore {
     for (final spec in [
       ('cash', 'Caja', 'EFECTIVO', 'Efectivo'),
       ('mobile', 'Nequi', 'NEQUI', 'Nequi'),
+      ('clearing', 'Datáfono', 'DATAFONO', 'Datáfono'),
     ]) {
       final optionId = 'quick-default:${spec.$3}';
       if ((await txn.query(
@@ -112,7 +113,8 @@ AND l.class='asset' AND l.role='cash' ORDER BY c.name COLLATE NOCASE,c.id
           .where(
             (a) =>
                 spec.$1 == 'cash' ||
-                (a['name'] as String).trim().toLowerCase() == 'nequi',
+                (a['name'] as String).trim().toLowerCase() ==
+                    spec.$2.toLowerCase(),
           )
           .toList();
       final String accountId;
@@ -329,6 +331,7 @@ AND l.class='asset' AND l.role='cash' ORDER BY c.name COLLATE NOCASE,c.id
           ),
         );
       }
+      final deadlines = await SqliteCreditPolicy.deadlines(txn);
       return QuickSalesSnapshot(
         accounts: accounts,
         memberships: await SqliteMembershipStore.read(
@@ -351,6 +354,7 @@ GROUP BY debtor.id ORDER BY debtor.name COLLATE NOCASE,debtor.id''',
                     id: r['id'] as String,
                     name: r['name'] as String,
                     balanceMinor: r['balance_minor'] as int,
+                    creditDeadline: deadlines[r['id']],
                     isActive: r['is_active'] == 1,
                   ),
                 )
@@ -426,7 +430,7 @@ GROUP BY debtor.id ORDER BY debtor.name COLLATE NOCASE,debtor.id''',
       if (line.productId != null) _id(line.productId!);
       if (line.paymentOptionId != null) _id(line.paymentOptionId!);
       final splitIds = <String>{};
-      if (line.paymentParts.length > 3 ||
+      if (line.paymentParts.length > 4 ||
           (line.isSplit && line.paymentOptionId != null)) {
         throw const QuickSalesValidationException(
           'Revisa el reparto de pagos.',
@@ -438,6 +442,7 @@ GROUP BY debtor.id ORDER BY debtor.name COLLATE NOCASE,debtor.id''',
             ![
               'quick-default:EFECTIVO',
               'quick-default:NEQUI',
+              'quick-default:DATAFONO',
               QuickPaymentOption.creditId,
             ].contains(part.paymentOptionId)) {
           throw const QuickSalesValidationException(
@@ -1519,7 +1524,7 @@ GROUP BY debtor.id ORDER BY debtor.name COLLATE NOCASE,debtor.id''',
 
   static Future<List<QuickPaymentOption>> _options(DatabaseExecutor txn) async {
     final rows = await txn.rawQuery(
-      '''SELECT o.*, (o.is_active=1 AND c.is_active=1 AND l.is_active=1 AND l.class='asset' AND l.role='cash' AND m.is_active=1) available FROM quick_payment_options o JOIN cash_accounts c ON c.id=o.cash_account_id JOIN ledger_accounts l ON l.id=c.ledger_account_id JOIN payment_methods m ON m.id=o.payment_method_id ORDER BY o.label COLLATE NOCASE,o.id''',
+      '''SELECT o.*, (o.is_active=1 AND c.is_active=1 AND l.is_active=1 AND l.class='asset' AND l.role='cash' AND m.is_active=1) available FROM quick_payment_options o JOIN cash_accounts c ON c.id=o.cash_account_id JOIN ledger_accounts l ON l.id=c.ledger_account_id JOIN payment_methods m ON m.id=o.payment_method_id ORDER BY o.id='quick-default:DATAFONO',o.label COLLATE NOCASE,o.id''',
     );
     return rows
         .map(

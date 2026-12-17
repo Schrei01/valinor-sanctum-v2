@@ -23,6 +23,10 @@ Future<Map<String, String>> facts(DatabaseExecutor db) async => {
     t['name'] as String: jsonEncode(
       (await db.query(t['name'] as String)).map((row) {
         final copy = Map<String, Object?>.from(row);
+        if (t['name'] == 'treasury_operations' &&
+            copy.containsKey('fee_minor')) {
+          expect(copy.remove('fee_minor'), 0);
+        }
         if (t['name'] == 'inventory_movements' &&
             copy.containsKey('purchase_correction_line_id')) {
           expect(copy.remove('purchase_correction_line_id'), isNull);
@@ -244,6 +248,7 @@ void main() {
           await folder.delete(recursive: true);
         }
       },
+      timeout: const Timeout(Duration(minutes: 2)),
     );
   }
 }

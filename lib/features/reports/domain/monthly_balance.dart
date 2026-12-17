@@ -44,6 +44,12 @@ class BalanceMonth {
   int _opening = 0;
   bool tracked = false, partial = false;
   int estimated = 0, missing = 0, missingOut = 0;
+  int cardPending = 0,
+      cardSettled = 0,
+      cardFees = 0,
+      cardPayments = 0,
+      cardSales = 0;
+  BigInt _card = BigInt.zero;
   int? debtStart, debtEnd, investmentStart, investmentEnd, available;
   final salesByType = <String, int>{},
       salesByPayment = <String, int>{},
@@ -73,6 +79,7 @@ class BalanceMonth {
       missing > 0 ||
       _out.isNotEmpty ||
       missingOut > 0 ||
+      cardSettled > 0 ||
       _payments.isNotEmpty ||
       _funding.isNotEmpty ||
       _refunds.isNotEmpty ||
@@ -104,7 +111,15 @@ class BalanceMonth {
       ? null
       : daily.keys.reduce((a, b) => daily[a]! >= daily[b]! ? a : b);
   int? get flow => complete && activity
-      ? reportSum([receipts, payments, -outflows!, -refunds])
+      ? reportSum([
+          receipts,
+          payments,
+          -cardSales,
+          -cardPayments,
+          cardSettled,
+          -outflows!,
+          -refunds,
+        ])
       : null;
   int? get profit =>
       complete && activity ? reportSum([sales ?? 0, -cost, -expenses]) : null;
@@ -195,6 +210,7 @@ class BalanceBuilder {
     required bool debt,
     required bool investment,
     required bool cash,
+    bool card = false,
     String? reason,
     bool stockAdjustment = false,
   }) {
@@ -208,6 +224,7 @@ class BalanceBuilder {
       }
     }
     if (debt) m._debt += debitMinusCredit;
+    if (card) m._card += debitMinusCredit;
     if (cash) m._cash += debitMinusCredit;
     if (investment) {
       m._investment -= debitMinusCredit;
@@ -266,6 +283,7 @@ class BalanceBuilder {
       for (final (method, amount) in [
         ('Efectivo', line.cashMinor),
         ('Transferencia', line.transferMinor),
+        ('Datáfono', line.cardMinor),
         ('Deudas', line.creditMinor),
         (
           'Otro',
@@ -273,6 +291,7 @@ class BalanceBuilder {
             line.salesMinor,
             -line.cashMinor,
             -line.transferMinor,
+            -line.cardMinor,
             -line.creditMinor,
           ]),
         ),
@@ -293,6 +312,19 @@ class BalanceBuilder {
     )) {
       _at(change.occurredAtUtc)?._extraDebt.add(change.amountMinor);
     }
+    final cardIds = {
+      for (final a in report.accounts)
+        if (a.role == ReportAccountRole.card) a.id,
+    };
+    for (final t in report.transfers.where(
+      (t) => cardIds.contains(t.sourceAccountId),
+    )) {
+      final m = _at(t.occurredAtUtc);
+      if (m == null) continue;
+      m.cardSettled = reportSum([m.cardSettled, t.amountMinor]);
+      m.cardFees = reportSum([m.cardFees, t.feeMinor]);
+      if (t.feeMinor > 0) m._outflow('Comisión de tarjeta', t.feeMinor);
+    }
     final operating = {
       for (final a in report.accounts)
         if (a.role == ReportAccountRole.cash ||
@@ -304,6 +336,14 @@ class BalanceBuilder {
       if (m == null) continue;
       final amount = movement.amountMinor;
       final kind = movement.kind;
+      if (cardIds.contains(movement.accountId)) {
+        if (kind == ReportMovementKind.saleReceipt) {
+          m.cardSales = reportSum([m.cardSales, amount]);
+        }
+        if (kind == ReportMovementKind.debtorPayment) {
+          m.cardPayments = reportSum([m.cardPayments, amount]);
+        }
+      }
       if (kind == ReportMovementKind.saleReceipt) m._receipts.add(amount);
       if (kind == ReportMovementKind.debtorPayment) m._payments.add(amount);
       if (!operating.contains(movement.accountId) ||
@@ -322,7 +362,10 @@ class BalanceBuilder {
         m._outflow(reason, reportMinor(-BigInt.from(amount)));
       }
     }
-    var debt = BigInt.zero, investment = BigInt.zero, cash = BigInt.zero;
+    var card = BigInt.zero,
+        debt = BigInt.zero,
+        investment = BigInt.zero,
+        cash = BigInt.zero;
     final start = bogotaTime(nativeFrom);
     int initial = 0, paid = 0, recovered = 0;
     for (final m in months.values) {
@@ -344,6 +387,8 @@ class BalanceBuilder {
       debt += m._debt;
       investment += m._investment;
       cash += m._cash;
+      card += m._card;
+      m.cardPending = reportMinor(card);
       if (m.tracked) {
         initial = reportSum([initial, m._opening]);
         paid = reportSum([paid, m.funding]);

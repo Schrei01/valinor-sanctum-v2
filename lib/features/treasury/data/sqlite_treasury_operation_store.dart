@@ -122,6 +122,12 @@ WHERE r.status='confirmed'
   Future<PreparedTreasuryOperation> prepare(
     TreasuryOperationCommand command,
   ) async {
+    if (command.feeMinor != null &&
+        command.kind != TreasuryOperationKind.transfer) {
+      throw const TreasuryValidationException(
+        "Solo se permite comisión al transferir desde Datáfono.",
+      );
+    }
     if (command.kind == TreasuryOperationKind.investmentRefund) {
       return _refunds.prepare(command);
     }
@@ -157,7 +163,7 @@ WHERE r.status='confirmed'
       final destination = command.destinationAccountId == null
           ? null
           : _account(accounts, command.destinationAccountId!);
-      _allowedSource(command.kind, source);
+      _validateRoute(command, source, destination);
       if (command.kind == TreasuryOperationKind.expense) {
         await _expenseAccount(txn);
       }
@@ -250,7 +256,7 @@ WHERE r.status='confirmed'
     final destination = command.destinationAccountId == null
         ? null
         : _account(accounts, command.destinationAccountId!);
-    _allowedSource(command.kind, source);
+    _validateRoute(command, source, destination);
     if (source['ledger_account_id'] != payload['sourceLedgerAccountId'] ||
         destination?['ledger_account_id'] !=
             payload['destinationLedgerAccountId']) {
@@ -258,7 +264,8 @@ WHERE r.status='confirmed'
         'La identidad de una cuenta cambió.',
       );
     }
-    if (command.kind == TreasuryOperationKind.expense) {
+    if (command.kind == TreasuryOperationKind.expense ||
+        (command.feeMinor ?? 0) > 0) {
       await _expenseAccount(txn);
     }
     await _fundsAndChronology(txn, source, destination, command);
@@ -322,6 +329,7 @@ WHERE r.status='confirmed'
       'source_account_name_snapshot': prepared.sourceAccountName,
       'destination_account_name_snapshot': prepared.destinationAccountName,
       'amount_minor': command.amountMinor,
+      'fee_minor': command.feeMinor ?? 0,
       'reason': command.reason,
       'note': command.note,
       'expense_account_id': command.kind == TreasuryOperationKind.expense
@@ -335,11 +343,13 @@ WHERE r.status='confirmed'
       'cost_completeness': 'not_applicable',
     });
     for (final line in [
-      (
-        destination?['ledger_account_id'] ?? expenseAccountId,
-        command.amountMinor,
-        0,
-      ),
+      if ((command.feeMinor ?? 0) > 0) (expenseAccountId, command.feeMinor!, 0),
+      if (command.netMinor > 0)
+        (
+          destination?['ledger_account_id'] ?? expenseAccountId,
+          command.netMinor,
+          0,
+        ),
       (source['ledger_account_id'], 0, command.amountMinor),
     ].indexed) {
       await txn.insert('journal_lines', {
@@ -446,8 +456,12 @@ ORDER BY c.name COLLATE NOCASE,c.id
 ''');
     final options = await txn.query(
       'quick_payment_options',
-      where: 'id IN (?,?)',
-      whereArgs: ['quick-default:EFECTIVO', 'quick-default:NEQUI'],
+      where: 'id IN (?,?,?)',
+      whereArgs: [
+        'quick-default:EFECTIVO',
+        'quick-default:NEQUI',
+        'quick-default:DATAFONO',
+      ],
     );
     final roles = <String, TreasuryAccountRole>{
       SqliteTreasuryStore.reserveAccountId: TreasuryAccountRole.reserve,
@@ -455,8 +469,10 @@ ORDER BY c.name COLLATE NOCASE,c.id
     for (final spec in [
       ('quick-default:EFECTIVO', TreasuryAccountRole.cash),
       ('quick-default:NEQUI', TreasuryAccountRole.nequi),
+      ('quick-default:DATAFONO', TreasuryAccountRole.card),
     ]) {
       final matches = options.where((o) => o['id'] == spec.$1);
+      if (matches.isEmpty && spec.$2 == TreasuryAccountRole.card) continue;
       if (matches.length != 1) {
         throw const TreasuryValidationException(
           'Configura Caja y Nequi primero.',
@@ -502,11 +518,21 @@ ORDER BY c.name COLLATE NOCASE,c.id
     return matches.single;
   }
 
-  static void _allowedSource(
-    TreasuryOperationKind kind,
+  static void _validateRoute(
+    TreasuryOperationCommand command,
     Map<String, Object?> source,
+    Map<String, Object?>? destination,
   ) {
-    if (kind == TreasuryOperationKind.expense &&
+    if (destination?['treasury_role'] == TreasuryAccountRole.card ||
+        (source['treasury_role'] == TreasuryAccountRole.card) !=
+            (command.feeMinor != null) ||
+        (command.feeMinor ?? 0) < 0 ||
+        (command.feeMinor ?? 0) > command.amountMinor) {
+      throw const TreasuryValidationException(
+        'Revisa el destino y la comisión de Datáfono.',
+      );
+    }
+    if (command.kind == TreasuryOperationKind.expense &&
         ![
           TreasuryAccountRole.cash,
           TreasuryAccountRole.nequi,
@@ -555,7 +581,10 @@ JOIN ledger_accounts a ON a.id=l.account_id AND a.class='asset' AND a.role='cash
       final targetBalance =
           balances[destination['ledger_account_id']] ?? BigInt.zero;
       treasuryCheckedMinor(targetBalance, 'Saldo de destino');
-      treasuryCheckedMinor(targetBalance + amount, 'Saldo de destino');
+      treasuryCheckedMinor(
+        targetBalance + BigInt.from(command.netMinor),
+        'Saldo de destino',
+      );
     }
     final available = await txn.rawQuery('''
 SELECT c.ledger_account_id FROM quick_payment_options q
@@ -574,7 +603,7 @@ WHERE q.id IN ('quick-default:EFECTIVO','quick-default:NEQUI')
     }
     if (destination != null &&
         availableLedgers.contains(destination['ledger_account_id'])) {
-      totalAvailable += amount;
+      totalAvailable += BigInt.from(command.netMinor);
     }
     treasuryCheckedMinor(totalAvailable, 'Total disponible');
     for (final account in [source, ?destination]) {
@@ -706,6 +735,7 @@ WHERE l.account_id=?
       'sourceAccountId': c.sourceAccountId,
       'destinationAccountId': c.destinationAccountId,
       'amountMinor': c.amountMinor,
+      if (c.feeMinor != null) 'feeMinor': c.feeMinor,
       'reason': reason,
       'note': note,
       'occurredAtUtc': c.occurredAtUtc.toIso8601String(),
@@ -722,6 +752,7 @@ WHERE l.account_id=?
         sourceAccountId: p['sourceAccountId'] as String,
         destinationAccountId: p['destinationAccountId'] as String?,
         amountMinor: p['amountMinor'] as int,
+        feeMinor: p['feeMinor'] as int?,
         reason: p['reason'] as String,
         note: p['note'] as String?,
         occurredAtUtc: DateTime.parse(p['occurredAtUtc'] as String).toUtc(),

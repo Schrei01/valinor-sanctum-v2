@@ -87,6 +87,7 @@ ORDER BY cash.name COLLATE NOCASE,cash.id''');
     for (final spec in [
       ('quick-default:EFECTIVO', ReportAccountRole.cash),
       ('quick-default:NEQUI', ReportAccountRole.transfer),
+      ('quick-default:DATAFONO', ReportAccountRole.card),
     ]) {
       final option = options.where((r) => r['id'] == spec.$1).firstOrNull;
       if (option != null) {
@@ -214,7 +215,10 @@ JOIN journal_entries entry ON entry.document_id=document.id AND entry.status='po
           amount,
           debt: isDebt,
           investment: row['account_id'] == InvestmentLedger.accountId,
-          cash: roles.containsKey(cashId),
+          cash:
+              roles.containsKey(cashId) &&
+              roles[cashId] != ReportAccountRole.card,
+          card: roles[cashId] == ReportAccountRole.card,
           reason: reasons[row['document_id']],
           stockAdjustment:
               row['type'] == 'stock_adjustment' &&
@@ -337,6 +341,8 @@ ORDER BY document.occurred_at_utc,document.id,line.sequence''',
             tender.cash += amount;
           } else if (role == ReportAccountRole.transfer) {
             tender.transfer += amount;
+          } else if (role == ReportAccountRole.card) {
+            tender.card += amount;
           } else {
             tender.other += amount;
           }
@@ -411,7 +417,11 @@ ORDER BY document.occurred_at_utc,document.id,line.sequence''',
       final credit = quick == null ? gross : tender.credit - voucher - discount;
       if (quick != null &&
           gross !=
-              tender.cash + tender.transfer + tender.other + tender.credit) {
+              tender.cash +
+                  tender.card +
+                  tender.transfer +
+                  tender.other +
+                  tender.credit) {
         throw const ReportsValidationException(
           'Una venta no coincide con sus formas de pago registradas.',
         );
@@ -432,6 +442,7 @@ ORDER BY document.occurred_at_utc,document.id,line.sequence''',
           discountMinor: reportMinor(discount),
           costMinor: row['total_cost_minor'] as int,
           cashMinor: reportMinor(tender.cash),
+          cardMinor: reportMinor(tender.card),
           transferMinor: reportMinor(tender.transfer),
           creditMinor: reportMinor(credit),
           isEvent: row['event_product_id'] != null,
@@ -457,6 +468,7 @@ ORDER BY document.occurred_at_utc,document.id,line.sequence''',
           destinationAccountId: op['destination_account_id'] as String,
           destinationName: op['destination_account_name_snapshot'] as String,
           amountMinor: op['amount_minor'] as int,
+          feeMinor: op['fee_minor'] as int,
           note: op['note'] as String? ?? '',
         ),
     ];
@@ -474,6 +486,8 @@ ORDER BY document.occurred_at_utc,document.id,line.sequence''',
                     expense.row['command_id'],
                   )
               ? 'Evento'
+              : expense.row['type'] == 'cash_transfer'
+              ? 'Comisión de tarjeta'
               : treasuryByDoc[expense.row['document_id']]?['reason']
                         as String? ??
                     'Otro',
@@ -796,6 +810,7 @@ WHERE sale.source_table='sales' ''');
       }
     }
     final saleTotals = ReportSalesTotals(
+      cardMinor: nativeSaleTotals.cardMinor,
       cashMinor: nativeSaleTotals.cashMinor,
       transferMinor: nativeSaleTotals.transferMinor,
       creditMinor: nativeSaleTotals.creditMinor,
@@ -975,6 +990,7 @@ JOIN journal_entries entry ON entry.document_id=document.id AND entry.status='po
       usesHistoricalBalances: historyUsed,
       saleTotals: saleTotals,
       outflowTotals: ReportOutflowTotals(
+        feeMinor: reportSum(transfers.map((t) => t.feeMinor)),
         cashMinor: reportMinor(
           BigInt.from(nativeOutflows.cashMinor) + historicalOutflows[0],
         ),
@@ -1017,6 +1033,7 @@ class _Expense {
 
 class _Tender {
   BigInt cash = BigInt.zero,
+      card = BigInt.zero,
       transfer = BigInt.zero,
       credit = BigInt.zero,
       other = BigInt.zero;

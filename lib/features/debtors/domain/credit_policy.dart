@@ -10,10 +10,10 @@ class CreditStatus {
   final bool limitReached;
   final DateTime? startedOn;
   final DateTime today;
+  DateTime? get deadline =>
+      balanceMinor > 0 ? startedOn?.add(const Duration(days: 45)) : null;
   bool get overdue =>
-      balanceMinor > 0 &&
-      startedOn != null &&
-      !today.isBefore(startedOn!.add(const Duration(days: 45)));
+      balanceMinor > 0 && startedOn != null && !today.isBefore(deadline!);
   bool get blocked => balanceMinor > 0 && (limitReached || overdue);
 }
 

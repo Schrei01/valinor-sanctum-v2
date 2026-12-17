@@ -71,12 +71,13 @@ void main() {
     expect(snapshot.paymentOptions.map((p) => p.label), [
       'Efectivo',
       'Nequi',
+      'Datáfono',
       'Deudas',
     ]);
     expect(snapshot.paymentOptions.last.isCredit, isTrue);
-    expect(await count('quick_payment_options'), 2);
-    expect(await count('cash_accounts'), 2);
-    expect(await count('payment_methods'), 2);
+    expect(await count('quick_payment_options'), 3);
+    expect(await count('cash_accounts'), 3);
+    expect(await count('payment_methods'), 3);
     expect(await count('collections'), 0);
     expect(
       (await SqliteCollectionsStore(
@@ -186,7 +187,7 @@ void main() {
       final balances = {
         for (final a in receipts.accounts) a.kind: a.balanceMinor,
       };
-      expect(balances, {'cash': 20000, 'mobile': 10000});
+      expect(balances, {'cash': 20000, 'clearing': 0, 'mobile': 10000});
       final sale = (await SqliteSalesStore(app).load()).sales.single;
       expect(sale.remainingMinor, 0);
       expect(sale.totalCostMinor, result.totalCostMinor);

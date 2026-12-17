@@ -88,8 +88,12 @@ ORDER BY c.name COLLATE NOCASE,c.id
 ''');
     final options = await txn.query(
       'quick_payment_options',
-      where: 'id IN (?,?)',
-      whereArgs: ['quick-default:EFECTIVO', 'quick-default:NEQUI'],
+      where: 'id IN (?,?,?)',
+      whereArgs: [
+        'quick-default:EFECTIVO',
+        'quick-default:NEQUI',
+        'quick-default:DATAFONO',
+      ],
     );
     final roles = <String, TreasuryAccountRole>{
       reserveAccountId: TreasuryAccountRole.reserve,
@@ -97,8 +101,10 @@ ORDER BY c.name COLLATE NOCASE,c.id
     for (final spec in [
       ('quick-default:EFECTIVO', TreasuryAccountRole.cash),
       ('quick-default:NEQUI', TreasuryAccountRole.nequi),
+      ('quick-default:DATAFONO', TreasuryAccountRole.card),
     ]) {
       final matches = options.where((option) => option['id'] == spec.$1);
+      if (matches.isEmpty && spec.$2 == TreasuryAccountRole.card) continue;
       if (matches.length != 1) {
         throw const TreasuryValidationException(
           'Configura las cuentas de Efectivo y Nequi primero.',
@@ -123,12 +129,13 @@ SELECT l.debit_minor,l.credit_minor,c.id cash_account_id,c.name account_name,
  debtor_payment.name_snapshot debtor_name,
  col.sale_label_snapshot,col.customer_name_snapshot,
  pay.supplier_name_snapshot,
- op.kind treasury_kind,op.source_account_id treasury_source_account_id,
+ op.kind treasury_kind,op.fee_minor,op.source_account_id treasury_source_account_id,
  op.source_account_name_snapshot treasury_source_name,
  op.destination_account_name_snapshot treasury_destination_name,
  op.reason treasury_reason,op.note treasury_note,
  (EXISTS(SELECT 1 FROM quick_sale_line_payments q
    WHERE q.collection_document_id=d.id)
+  OR EXISTS(SELECT 1 FROM quick_sale_split_tenders q WHERE q.collection_document_id=d.id)
   OR EXISTS(SELECT 1 FROM quick_sale_line_tenders q
    WHERE q.collection_document_id=d.id)) is_quick_sale,
  EXISTS(SELECT 1 FROM paid_purchase_entries p
@@ -408,6 +415,9 @@ class _MovementAccumulator {
       documentId: document,
       occurredAtUtc: DateTime.parse(row['occurred_at_utc'] as String).toUtc(),
       concept: concept,
+      feeMinor: row['treasury_source_account_id'] == account
+          ? (row['fee_minor'] as int? ?? 0)
+          : 0,
       amountMinor: treasuryCheckedMinor(amount, 'Movimiento de la cuenta'),
     );
   }

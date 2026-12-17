@@ -155,7 +155,7 @@ void main() {
         app = null;
 
         app = await AppDatabase.open(path: path);
-        expect(await app.database.getVersion(), 34);
+        expect(await app.database.getVersion(), 35);
         for (final name in tables) {
           expect(
             canonical(

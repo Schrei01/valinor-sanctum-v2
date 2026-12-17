@@ -147,6 +147,35 @@ void main() {
       },
     );
   }
+  testWidgets(
+    'card transfer requires a fee and previews the net in pesos or percent',
+    (tester) async {
+      store.accounts.add(
+        const TreasuryAccount(
+          id: 'card',
+          name: 'Datáfono',
+          role: TreasuryAccountRole.card,
+          balanceMinor: 100000,
+        ),
+      );
+      await open(tester);
+      await tap(tester, find.byKey(const Key('treasury-transfer')));
+      expect(find.byKey(const Key('card-fee')), findsNothing);
+      await choose(tester, 'treasury-operation-source', 'Datáfono');
+      await choose(tester, 'treasury-operation-destination', 'Caja');
+      await enter(tester, 'treasury-operation-amount', '100');
+      await submit(tester);
+      expect(store.preparedCommands, isEmpty);
+      await enter(tester, 'card-fee', '4');
+      expect(find.textContaining('Recibe: COP 96,00'), findsOneWidget);
+      await tap(tester, find.text('%'));
+      await enter(tester, 'card-fee', '3,5');
+      expect(find.textContaining('Recibe: COP 96,50'), findsOneWidget);
+      await submit(tester);
+      expect(store.preparedCommands.single.feeMinor, 350);
+      expect(tester.takeException(), isNull);
+    },
+  );
   Finder destination() => find.descendant(
     of: find.byKey(const Key('treasury-operation-destination')),
     matching: find.byType(DropdownButtonFormField<String>),

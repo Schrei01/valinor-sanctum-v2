@@ -390,12 +390,12 @@ class _BalancePanelState extends State<BalancePanel> {
                 ),
               ),
               _section(
-                'Egresos de Caja y Nequi · ${_month(m)}',
+                'Egresos y comisiones · ${_month(m)}',
                 'Cada barra agrupa lo que pagaste por un motivo. El porcentaje muestra qué parte del total representa. Las correcciones de compras pueden reducir el gasto. Si pagaste el arriendo con Inversión, lo verás en los gastos de la ganancia estimada.',
                 Column(
                   children: [
                     _line(
-                      'Total de Caja y Nequi',
+                      'Total con comisiones',
                       money(m.outflows),
                       bold: true,
                     ),
@@ -458,6 +458,30 @@ class _BalancePanelState extends State<BalancePanel> {
                 ),
               ),
               _section(
+                'Datáfono · ${_month(m)}',
+                'El saldo pendiente suma ventas y abonos con tarjeta que aún no has transferido. La comisión efectiva divide las comisiones por el importe bruto transferido en este mes. El flujo recibe solo el neto al transferir.',
+                Column(
+                  children: [
+                    _line('Ventas con tarjeta', money(m.cardSales)),
+                    _line('Abonos con tarjeta', money(m.cardPayments)),
+                    _line('Bruto transferido', money(m.cardSettled)),
+                    _line('Comisión de tarjeta', money(m.cardFees)),
+                    _line(
+                      'Comisión efectiva',
+                      m.cardSettled == 0
+                          ? '—'
+                          : '${(100 * m.cardFees / m.cardSettled).toStringAsFixed(2).replaceAll(".", ",")} %',
+                    ),
+                    _line('Neto recibido', money(m.cardSettled - m.cardFees)),
+                    _line(
+                      'Por transferir al cierre',
+                      money(m.cardPending),
+                      bold: true,
+                    ),
+                  ],
+                ),
+              ),
+              _section(
                 'Autosostenibilidad · ${_month(m)}',
                 '¿Alcanzó lo que cobraste para mantener la tienda? Se suman los cobros y abonos y se resta lo que costó operar, incluso lo que pagaste de tu bolsillo. Un valor positivo indica cuánto sobró y uno negativo cuánto faltó. Se excluyen los préstamos personales y las devoluciones de inversión.',
                 Column(
@@ -481,6 +505,14 @@ class _BalancePanelState extends State<BalancePanel> {
                       money(m.complete && m.activity ? m.payments : null),
                     ),
                     _line(
+                      'Menos cobros y abonos con tarjeta',
+                      money(-m.cardSales - m.cardPayments),
+                    ),
+                    _line(
+                      'Datáfono transferido antes de comisión',
+                      money(m.cardSettled),
+                    ),
+                    _line(
                       'Devolución de inversión',
                       money(m.complete && m.activity ? m.refunds : null),
                     ),
@@ -490,7 +522,7 @@ class _BalancePanelState extends State<BalancePanel> {
                       bold: true,
                     ),
                     const Text(
-                      'El flujo descuenta solo los egresos de Caja y Nequi y las devoluciones de inversión. Los traslados internos se excluyen. El disponible suma Caja, Nequi y Caja mayor.',
+                      'El flujo incorpora Datáfono al transferir y descuenta la comisión una vez. También descuenta egresos de Caja y Nequi y devoluciones de inversión. El disponible suma Caja, Nequi y Caja mayor.',
                     ),
                   ],
                 ),

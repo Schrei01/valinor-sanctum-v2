@@ -65,6 +65,28 @@ void main() {
     await debtors.confirm(id);
   }
 
+  test(
+    'deadline matches credit block, survives a partial payment and clears at zero',
+    () async {
+      await loan(1000);
+      final end = (await SqliteCreditPolicy.load(
+        app.database,
+        person,
+      )).deadline!;
+      final today = end
+          .subtract(const Duration(days: 15))
+          .add(const Duration(hours: 5));
+      expect(
+        (await sales.load()).debtors.single.deadlineNotice(today),
+        contains('15 días'),
+      );
+      await pay(400);
+      expect((await debtors.load()).debtors.single.creditDeadline, end);
+      await pay(600);
+      expect((await sales.load()).debtors.single.creditDeadline, isNull);
+      expect((await debtors.load()).debtors.single.creditDeadline, isNull);
+    },
+  );
   Future<QuickSaleAccount> cart({
     int price = 20000,
     String payment = QuickPaymentOption.creditId,

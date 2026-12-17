@@ -773,6 +773,7 @@ Future<void> restoreReleasedV33ForFixture(DatabaseExecutor db) async {
   final version =
       (await db.rawQuery('PRAGMA user_version')).single.values.single as int;
   if (version < 34) return;
+  if (version == 35) await restoreReleasedV34ForFixture(db);
   final old = PurchaseCorrectionSchema.definitions([
     ...DatabaseSchema.through31,
     DatabaseSchema.migration32Statements,
@@ -810,4 +811,25 @@ Future<void> restoreReleasedV33ForFixture(DatabaseExecutor db) async {
   );
   await db.delete('schema_migrations', where: 'version>=34');
   await db.execute('PRAGMA user_version=33');
+}
+
+Future<void> restoreReleasedV34ForFixture(DatabaseExecutor db) async {
+  for (final statement in [
+    'DROP TRIGGER card_ledger_route',
+    ...CardSchema.splits(four: false),
+    for (final name in [
+      ...CardSchema.guards,
+      'card_settlement_amount',
+      'card_settlement_input',
+    ])
+      'DROP TRIGGER $name',
+    'DROP VIEW ${CardSchema.view}',
+    'ALTER TABLE treasury_operations DROP COLUMN fee_minor',
+    CardSchema.old[CardSchema.view]!,
+    for (final name in CardSchema.guards) CardSchema.old[name]!,
+    'DELETE FROM schema_migrations WHERE version>=35',
+    'PRAGMA user_version=34',
+  ]) {
+    await db.execute(statement);
+  }
 }

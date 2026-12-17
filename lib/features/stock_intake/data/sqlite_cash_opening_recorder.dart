@@ -92,7 +92,7 @@ FROM quick_payment_options q
 JOIN cash_accounts a ON a.id=q.cash_account_id
 JOIN payment_methods m ON m.id=q.payment_method_id
 JOIN ledger_accounts l ON l.id=a.ledger_account_id
-WHERE q.id=?
+WHERE q.id=? AND q.id<>'quick-default:DATAFONO'
 ''',
         [command.paymentOptionId],
       );

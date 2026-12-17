@@ -1,4 +1,5 @@
 import 'dart:convert';
+
 import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -61,6 +62,7 @@ void main() {
   Future<String> sell(
     String id, {
     bool mixed = false,
+    String method = 'EFECTIVO',
     String product = 'product',
     int qty = 1,
     int price = 10000,
@@ -83,7 +85,7 @@ void main() {
             unitPriceMinor: price,
             paymentOptionId: mixed
                 ? QuickPaymentOption.creditId
-                : 'quick-default:EFECTIVO',
+                : 'quick-default:$method',
           ),
           if (mixed)
             QuickSaleLine(
@@ -106,6 +108,167 @@ void main() {
     return result.saleDocumentId;
   }
 
+  test(
+    'card settlement posts net and commission once in the month received',
+    () async {
+      final ops = SqliteTreasuryOperationStore(app, synthetic: true);
+      await ops.ensureDefaults();
+      await sell(
+        'terminal',
+        method: 'DATAFONO',
+        date: DateTime.utc(2026, 11, 28, 18),
+      );
+      final treasury = SqliteTreasuryStore(app);
+      final before = await treasury.load();
+      expect(before.cardMinor, 10000);
+      expect(
+        (await SqliteStockIntakeStore(
+          app,
+          synthetic: true,
+        ).load()).paymentOptions.any(
+          (p) =>
+              p.cashAccountId ==
+              before.accounts.singleWhere((a) => a.name == 'Datáfono').id,
+        ),
+        isFalse,
+      );
+      expect(before.totalAvailableMinor, 0);
+      expect(before.totalPotentialMinor, 10000);
+      String id(String name) =>
+          before.accounts.singleWhere((a) => a.name == name).id;
+      final card = id('Datáfono');
+      final date = DateTime.utc(2026, 12, 2, 14);
+      TreasuryOperationCommand move(
+        String key,
+        int gross,
+        int? fee,
+        String dest, {
+        String? from,
+      }) => TreasuryOperationCommand(
+        commandId: key,
+        kind: TreasuryOperationKind.transfer,
+        sourceAccountId: from ?? card,
+        destinationAccountId: id(dest),
+        amountMinor: gross,
+        feeMinor: fee,
+        reason: 'Transferencia',
+        occurredAtUtc: date,
+      );
+      for (final command in [
+        move('invalid', 100, null, 'Caja'),
+        move('overdraw', 10001, 0, 'Caja'),
+        move('high', 100, 101, 'Nequi'),
+        move('negative', 100, -1, 'Caja'),
+        move('incoming', 100, null, 'Datáfono', from: id('Caja')),
+      ]) {
+        await expectLater(
+          ops.prepare(command),
+          throwsA(isA<TreasuryValidationException>()),
+        );
+      }
+      expect(cardCommission(10000, '3,25'), 325);
+      expect(cardCommission(100, '0.50'), 1);
+      expect(() => cardCommission(100, '100,01'), throwsFormatException);
+      for (final command in [
+        move('partial', 6000, cardCommission(6000, '3,5'), 'Nequi'),
+        move('reserve', 3000, 90, 'Caja mayor'),
+        move('cash', 1000, 0, 'Caja'),
+      ]) {
+        await ops.prepare(command);
+        await ops.confirmPrepared(command.commandId);
+        await ops.confirmPrepared(command.commandId);
+      }
+      final after = await treasury.load();
+      expect(after.cardMinor, 0);
+      expect(after.totalAvailableMinor, 9700);
+      expect(after.nequiMinor, 5790);
+      expect(after.reserveMinor, 2910);
+      expect(after.cashMinor, 1000);
+      final data = await reports.load(period(date));
+      expect(data.transfers.length, 3);
+      expect(data.outflowTotals.totalMinor, 300);
+      expect(data.outflowsMinor, 300);
+      expect(after.movements.where((m) => m.feeMinor > 0).length, 2);
+      expect(
+        data.expenses.every((e) => e.reason == 'Comisión de tarjeta'),
+        isTrue,
+      );
+      final months = await reports.loadBalance(DateTime.utc(2026, 12, 5));
+      final nov = months[months.length - 2], dec = months.last;
+      expect(nov.cardSales, 10000);
+      expect(nov.cardPending, 10000);
+      expect(nov.flow, 0);
+      expect(nov.available, 0);
+      expect(nov.profit, 8999);
+      expect(dec.cardPending, 0);
+      expect(dec.cardSettled, 10000);
+      expect(dec.cardFees, 300);
+      expect(dec.flow, 9700);
+      expect(dec.available, 9700);
+      expect(dec.profit, -300);
+      expect(dec.selfFunded, 9700);
+    },
+  );
+
+  test(
+    'card with three other tenders and debtor payment keeps stock and receipts distinct',
+    () async {
+      await money();
+      final person = await registerDebtor(app, 'Test');
+      final quick = SqliteQuickSalesStore(app, synthetic: true);
+      const lines = [
+        QuickSaleLine(
+          id: 'four-line',
+          productId: 'product',
+          quantityText: '1',
+          unitPriceMinor: 10000,
+          paymentParts: [
+            QuickLinePaymentPart('quick-default:EFECTIVO', 1000),
+            QuickLinePaymentPart('quick-default:NEQUI', 2000),
+            QuickLinePaymentPart('quick-default:DATAFONO', 3000),
+            QuickLinePaymentPart(QuickPaymentOption.creditId, 4000),
+          ],
+        ),
+      ];
+      await quick.saveAccount(
+        SaveQuickSaleAccount(
+          id: 'four',
+          label: 'Test',
+          debtorId: person,
+          expectedRevision: 0,
+          lines: lines,
+          paymentMode: 'split',
+          paymentSplitBasis: quickConsumptionKey(lines),
+        ),
+      );
+      await quick.prepareSale(
+        commandId: 'four-sale',
+        accountId: 'four',
+        expectedRevision: 1,
+        occurredAtUtc: at,
+      );
+      await quick.confirmPrepared('four-sale');
+      final debtors = SqliteDebtorsStore(app, synthetic: true);
+      await debtors.prepare(
+        DebtorCommand(
+          commandId: 'pay',
+          kind: 'payment',
+          debtorId: person,
+          amountMinor: 1500,
+          paymentOptionId: 'quick-default:DATAFONO',
+          occurredAtUtc: at.add(const Duration(hours: 1)),
+        ),
+      );
+      await debtors.confirm('pay');
+      final data = await reports.load(period());
+      expect(data.saleTotals.cardMinor, 3000);
+      expect(data.saleTotals.totalMinor, 10000);
+      expect(data.products().single.quantity, 1);
+      expect(data.debtClosingMinor, 32500);
+      expect(data.debtorPaymentsFor(ReportAccountRole.card), 1500);
+      expect((await SqliteTreasuryStore(app).load()).cardMinor, 4500);
+    },
+  );
   Future<Map<String, String>> rows() async => {
     for (final t in await app.database.rawQuery(
       "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name",

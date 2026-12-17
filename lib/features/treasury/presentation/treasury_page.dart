@@ -140,7 +140,7 @@ class _TreasuryPageState extends State<TreasuryPage> {
     builder: (context, constraints) {
       const gap = 12.0;
       final columns = constraints.maxWidth >= 1180
-          ? 5
+          ? 6
           : constraints.maxWidth >= 700
           ? 3
           : constraints.maxWidth >= 440
@@ -171,6 +171,14 @@ class _TreasuryPageState extends State<TreasuryPage> {
                 subtitle: 'Saldo registrado',
                 amount: data.nequiMinor,
                 icon: Icons.phone_android_outlined,
+                width: width,
+              ),
+              _balanceCard(
+                keyName: 'card',
+                title: 'Datáfono',
+                subtitle: 'Por transferir',
+                amount: data.cardMinor,
+                icon: Icons.credit_card,
                 width: width,
               ),
               _balanceCard(
@@ -224,7 +232,7 @@ class _TreasuryPageState extends State<TreasuryPage> {
                   _balanceCard(
                     keyName: 'potential',
                     title: 'Total potencial',
-                    subtitle: 'Total disponible + Deudas',
+                    subtitle: 'Disponible + Deudas + Datáfono',
                     formattedAmount: _aggregateMoney(
                       () => data.totalPotentialMinor,
                     ),
@@ -440,7 +448,14 @@ class _TreasuryPageState extends State<TreasuryPage> {
                       cells: [
                         DataCell(Text(_dateTime(movement.occurredAtUtc))),
                         DataCell(_limitedText(movement.accountName, 180)),
-                        DataCell(_limitedText(movement.concept, 300)),
+                        DataCell(
+                          _limitedText(
+                            movement.feeMinor == 0
+                                ? movement.concept
+                                : '${movement.concept} · Comisión de tarjeta ${_money(movement.feeMinor)}',
+                            300,
+                          ),
+                        ),
                         DataCell(
                           Column(
                             mainAxisAlignment: MainAxisAlignment.center,

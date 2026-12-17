@@ -51,7 +51,7 @@ class _AdministrationPageState extends State<AdministrationPage>
   bool? _configured;
   bool _busy = false;
   bool _changingPassword = false;
-  bool _balance = false;
+  bool _balance = true;
   String? _error, _notice;
   int _generation = 0;
 
@@ -96,7 +96,7 @@ class _AdministrationPageState extends State<AdministrationPage>
     _categories = [];
     _selected.clear();
     _changingPassword = false;
-    _balance = false;
+    _balance = true;
     _error = null;
     _notice = null;
     for (final field in [
@@ -411,7 +411,7 @@ class _AdministrationPageState extends State<AdministrationPage>
             spacing: 10,
             runSpacing: 8,
             children: [
-              for (final showBalance in [false, true])
+              for (final showBalance in [true, false])
                 ChoiceChip(
                   showCheckmark: false,
                   avatar: Icon(
