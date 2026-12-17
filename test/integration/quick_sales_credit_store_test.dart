@@ -241,7 +241,10 @@ void main() {
       final cobros = await SqliteCollectionsStore(app).load();
       expect(cobros.receivables.single.initialMinor, 30000);
       expect(cobros.receivables.single.remainingMinor, 10000);
-      expect(cobros.accounts.map((a) => a.balanceMinor), everyElement(10000));
+      expect(
+        {for (final a in cobros.accounts) a.kind: a.balanceMinor},
+        {'cash': 10000, 'mobile': 10000, 'clearing': 0},
+      );
       final treasury = SqliteTreasuryStore(app);
       await treasury.ensureDefaults();
       final balances = await treasury.load();

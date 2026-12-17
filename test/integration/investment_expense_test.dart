@@ -289,10 +289,20 @@ void main() {
         disk = null;
         disk = await AppDatabase.open(path: path);
         for (final entry in rows.entries) {
-          final actual = (await disk.database.query(
-            entry.key,
-            where: entry.key == 'schema_migrations' ? 'version<=32' : null,
-          )).map(jsonEncode).toList()..sort();
+          final actual =
+              (await disk.database.query(
+                  entry.key,
+                  where: entry.key == 'schema_migrations'
+                      ? 'version<=32'
+                      : null,
+                )).map((row) {
+                  if (entry.key != 'treasury_operations')
+                    return jsonEncode(row);
+                  final original = Map<String, Object?>.from(row);
+                  expect(original.remove('fee_minor'), 0);
+                  return jsonEncode(original);
+                }).toList()
+                ..sort();
           expect(actual, entry.value, reason: entry.key);
         }
         final backups = folder
