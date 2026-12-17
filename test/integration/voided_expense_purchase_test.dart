@@ -248,6 +248,7 @@ void main() {
           await folder.delete(recursive: true);
         }
       },
+      timeout: const Timeout(Duration(minutes: 2)),
     );
   }
 }
