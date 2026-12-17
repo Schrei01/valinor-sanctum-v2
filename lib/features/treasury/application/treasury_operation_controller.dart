@@ -52,6 +52,7 @@ class TreasuryOperationController extends ChangeNotifier {
     required TreasuryOperationKind kind,
     required String sourceAccountId,
     String? destinationAccountId,
+    int? feeMinor,
     required int amountMinor,
     required String reason,
     String? note,
@@ -103,8 +104,14 @@ class TreasuryOperationController extends ChangeNotifier {
           amountMinor > snapshot!.investmentMinor) {
         throw ArgumentError('La devolución supera la inversión pendiente.');
       }
+      if (destination?.role == TreasuryAccountRole.card ||
+          (source?.role == TreasuryAccountRole.card) != (feeMinor != null) ||
+          (feeMinor != null && (feeMinor < 0 || feeMinor > amountMinor))) {
+        throw ArgumentError('Revisa el destino y la comisión de Datáfono.');
+      }
       if (destination != null &&
-          BigInt.from(destination.balanceMinor) + BigInt.from(amountMinor) >
+          BigInt.from(destination.balanceMinor) +
+                  BigInt.from(amountMinor - (feeMinor ?? 0)) >
               Money.maxMinorUnits) {
         throw ArgumentError('El saldo de destino supera el límite permitido.');
       }
@@ -126,6 +133,7 @@ class TreasuryOperationController extends ChangeNotifier {
         sourceAccountId: sourceAccountId,
         destinationAccountId: destination?.id,
         amountMinor: amountMinor,
+        feeMinor: feeMinor,
         reason: kind == TreasuryOperationKind.transfer
             ? 'Transferencia'
             : normalizedReason,

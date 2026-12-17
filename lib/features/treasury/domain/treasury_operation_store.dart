@@ -2,6 +2,20 @@ import 'treasury_store.dart';
 
 export 'treasury_store.dart' show TreasuryValidationException;
 
+/// Percentage in basis points, rounded once to the nearest monetary unit.
+int cardCommission(int gross, String percent) {
+  final match = RegExp(
+    r'^(\d{1,3})(?:[.,](\d{1,2}))?$',
+  ).firstMatch(percent.trim());
+  if (match == null) throw const FormatException();
+  final points =
+      int.parse(match[1]!) * 100 + int.parse((match[2] ?? '').padRight(2, '0'));
+  if (points > 10000 || gross <= 0) throw const FormatException();
+  return ((BigInt.from(gross) * BigInt.from(points) + BigInt.from(5000)) ~/
+          BigInt.from(10000))
+      .toInt();
+}
+
 enum TreasuryOperationKind { expense, transfer, investmentRefund }
 
 abstract final class TreasuryExpenseReasons {
@@ -22,6 +36,7 @@ class TreasuryOperationCommand {
   const TreasuryOperationCommand({
     required this.commandId,
     required this.kind,
+    this.feeMinor,
     required this.sourceAccountId,
     this.destinationAccountId,
     required this.amountMinor,
@@ -31,6 +46,8 @@ class TreasuryOperationCommand {
   });
   final String commandId;
   final TreasuryOperationKind kind;
+  final int? feeMinor;
+  int get netMinor => amountMinor - (feeMinor ?? 0);
   final String sourceAccountId;
   final String? destinationAccountId;
   final int amountMinor;

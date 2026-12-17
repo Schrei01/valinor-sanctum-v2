@@ -148,7 +148,7 @@ void main() {
       await store.ensureDefaults();
       expect(await app.database.query('ledger_accounts'), before);
       final snapshot = await store.load();
-      expect(snapshot.accounts, hasLength(3));
+      expect(snapshot.accounts, hasLength(4));
       expect(snapshot.accounts.every((a) => a.balanceMinor == 0), isTrue);
       expect(snapshot.pendingOperations, isEmpty);
       expect(snapshot.confirmedCommandIds, isEmpty);

@@ -189,6 +189,10 @@ class _TreasuryOperationsPanelState extends State<TreasuryOperationsPanel> {
                       '${pending.destinationAccountName == null ? '' : ' → ${pending.destinationAccountName}'} · '
                       '${inventoryMoney(pending.command.amountMinor, widget.profile)}',
                     ),
+                    if (pending.command.feeMinor != null)
+                      Text(
+                        'Comisión ${inventoryMoney(pending.command.feeMinor!, widget.profile)} · Recibe ${inventoryMoney(pending.command.netMinor, widget.profile)}',
+                      ),
                     Text(pending.command.reason),
                     if (pending.command.note != null)
                       Text(pending.command.note!),
@@ -248,6 +252,40 @@ class _OperationDialog extends StatefulWidget {
 
 class _OperationDialogState extends State<_OperationDialog> {
   final _form = GlobalKey<FormState>();
+  final _fee = TextEditingController();
+  bool _percent = false;
+  bool get _card =>
+      _transfer &&
+      _accounts.any(
+        (a) => a.id == _sourceId && a.role == TreasuryAccountRole.card,
+      );
+  int _parseFee() {
+    final gross = _parseAmount();
+    final value = _percent
+        ? cardCommission(gross, _fee.text)
+        : Money.parseEsCo(
+            _fee.text,
+            currency: widget.profile.currencyCode,
+            scale: widget.profile.moneyScale,
+          ).minorUnits;
+    if (_fee.text.trim().isEmpty ||
+        _fee.text.trim().startsWith('-') ||
+        value < 0 ||
+        value > gross) {
+      throw const FormatException();
+    }
+    return value;
+  }
+
+  String _preview() {
+    try {
+      final fee = _parseFee();
+      return 'Comisión: ${inventoryMoney(fee, widget.profile)} · Recibe: ${inventoryMoney(_parseAmount() - fee, widget.profile)}';
+    } catch (_) {
+      return 'Indica la comisión. Si no hubo cobro, escribe 0.';
+    }
+  }
+
   final _amount = TextEditingController();
   final _note = TextEditingController();
   String? _sourceId;
@@ -279,6 +317,13 @@ class _OperationDialogState extends State<_OperationDialog> {
         currency: widget.profile.currencyCode,
         scale: widget.profile.moneyScale,
       ).formatEsCo(groupThousands: false);
+      if (command.feeMinor != null) {
+        _fee.text = Money.fromMinorUnits(
+          command.feeMinor!,
+          currency: widget.profile.currencyCode,
+          scale: widget.profile.moneyScale,
+        ).formatEsCo(groupThousands: false);
+      }
       _note.text = command.note ?? '';
       if (_expense) _reason = command.reason;
     }
@@ -286,6 +331,7 @@ class _OperationDialogState extends State<_OperationDialog> {
 
   @override
   void dispose() {
+    _fee.dispose();
     _amount.dispose();
     _note.dispose();
     super.dispose();
@@ -304,6 +350,7 @@ class _OperationDialogState extends State<_OperationDialog> {
       sourceAccountId: _sourceId!,
       destinationAccountId: _transfer ? _destinationId : null,
       amountMinor: _parseAmount(),
+      feeMinor: _card ? _parseFee() : null,
       reason: _expense
           ? _reason
           : _refund
@@ -331,7 +378,11 @@ class _OperationDialogState extends State<_OperationDialog> {
           .where((account) => account.id == _sourceId)
           .firstOrNull;
       final destinations = _accounts
-          .where((account) => account.id != _sourceId)
+          .where(
+            (account) =>
+                account.id != _sourceId &&
+                account.role != TreasuryAccountRole.card,
+          )
           .toList();
       final destinationId =
           destinations.any((account) => account.id == _destinationId)
@@ -384,6 +435,8 @@ class _OperationDialogState extends State<_OperationDialog> {
                         ? null
                         : (value) => setState(() {
                             _sourceId = value;
+                            _fee.clear();
+                            _percent = false;
                             if (_destinationId == value) _destinationId = null;
                           }),
                     validator: (_) => source == null && !investmentExpense
@@ -441,13 +494,16 @@ class _OperationDialogState extends State<_OperationDialog> {
                   TextFormField(
                     key: const Key('treasury-operation-amount'),
                     controller: _amount,
+                    onChanged: (_) {
+                      if (_card) setState(() {});
+                    },
                     inputFormatters: [const GroupedNumberFormatter()],
                     enabled: !locked,
                     keyboardType: const TextInputType.numberWithOptions(
                       decimal: true,
                     ),
                     decoration: InputDecoration(
-                      labelText: 'Valor',
+                      labelText: _card ? 'Valor bruto' : 'Valor',
                       prefixText: '${widget.profile.currencyCode} ',
                     ),
                     validator: (_) {
@@ -470,6 +526,56 @@ class _OperationDialogState extends State<_OperationDialog> {
                       }
                     },
                   ),
+                  if (_card) ...[
+                    const SizedBox(height: 16),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextFormField(
+                            key: const Key('card-fee'),
+                            controller: _fee,
+                            enabled: !locked,
+                            decoration: const InputDecoration(
+                              labelText: 'Comisión',
+                            ),
+                            inputFormatters: [
+                              if (!_percent) const GroupedNumberFormatter(),
+                            ],
+                            onChanged: (_) => setState(() {}),
+                            validator: (_) {
+                              try {
+                                _parseFee();
+                                return null;
+                              } catch (_) {
+                                return _percent
+                                    ? 'Usa 0 a 100 (máx. 2 decimales)'
+                                    : 'Revisa la comisión';
+                              }
+                            },
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        SegmentedButton<bool>(
+                          segments: const [
+                            ButtonSegment(value: false, label: Text('COP')),
+                            ButtonSegment(value: true, label: Text('%')),
+                          ],
+                          selected: {_percent},
+                          onSelectionChanged: locked
+                              ? null
+                              : (s) => setState(() {
+                                  _fee.clear();
+                                  _percent = s.single;
+                                }),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      _preview(),
+                      style: Theme.of(context).textTheme.titleSmall,
+                    ),
+                  ],
                   if (_expense) ...[
                     const SizedBox(height: 16),
                     DropdownButtonFormField<String>(

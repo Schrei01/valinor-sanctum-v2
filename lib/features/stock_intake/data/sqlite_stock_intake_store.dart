@@ -86,7 +86,7 @@ SELECT o.*, c.is_active account_active,c.is_available,c.kind,c.ledger_account_id
 FROM quick_payment_options o JOIN cash_accounts c ON c.id=o.cash_account_id
 JOIN ledger_accounts l ON l.id=c.ledger_account_id
 JOIN payment_methods m ON m.id=o.payment_method_id
-ORDER BY CASE o.label WHEN 'Efectivo' THEN 0 WHEN 'Nequi' THEN 1 ELSE 2 END,o.label,o.id
+WHERE o.id<>'quick-default:DATAFONO' ORDER BY CASE o.label WHEN 'Efectivo' THEN 0 WHEN 'Nequi' THEN 1 ELSE 2 END,o.label,o.id
 ''');
       final balances = await _balances(txn);
       final paymentOptions = <IntakePaymentOption>[];
@@ -1006,7 +1006,7 @@ LEFT JOIN counterparties supplier ON supplier.id = history.supplier_id
       };
     }
     final rows = await txn.rawQuery(
-      '''SELECT o.*,c.name account_name,c.kind account_kind,c.ledger_account_id,m.code method_code,m.name method_name FROM quick_payment_options o JOIN cash_accounts c ON c.id=o.cash_account_id JOIN ledger_accounts l ON l.id=c.ledger_account_id JOIN payment_methods m ON m.id=o.payment_method_id WHERE o.id=? AND o.is_active=1 AND c.is_active=1 AND c.is_available=1 AND l.is_active=1 AND l.class='asset' AND l.role='cash' AND m.is_active=1''',
+      '''SELECT o.*,c.name account_name,c.kind account_kind,c.ledger_account_id,m.code method_code,m.name method_name FROM quick_payment_options o JOIN cash_accounts c ON c.id=o.cash_account_id JOIN ledger_accounts l ON l.id=c.ledger_account_id JOIN payment_methods m ON m.id=o.payment_method_id WHERE o.id=? AND o.id<>'quick-default:DATAFONO' AND o.is_active=1 AND c.is_active=1 AND c.is_available=1 AND l.is_active=1 AND l.class='asset' AND l.role='cash' AND m.is_active=1''',
       [id],
     );
     if (rows.length != 1) {

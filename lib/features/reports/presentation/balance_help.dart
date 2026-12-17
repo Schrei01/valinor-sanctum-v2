@@ -8,19 +8,19 @@ const netSalesHelp = (
 );
 const outflowsHelp = (
   'Egresos',
-  'Es lo que salió de Caja y Nequi para compras, gastos y eventos. Si pagaste el arriendo con Inversión, ese pago reduce la ganancia y queda fuera de estos egresos.',
+  'Incluye compras, gastos y eventos de Caja y Nequi y las comisiones de Datáfono. Si pagaste el arriendo con Inversión, ese pago reduce la ganancia y queda fuera de estos egresos.',
 );
 const totalHelp = (
   'Egresos totales',
-  'Suma lo pagado por Caja, Nequi e Inversión para operar. Excluye préstamos personales y devoluciones. El arriendo pagado con Inversión sí cuenta aquí.',
+  'Suma los pagos operativos de Caja, Nequi e Inversión y las comisiones de Datáfono. Excluye préstamos personales y devoluciones. El arriendo pagado con Inversión sí cuenta aquí.',
 );
 const availableHelp = (
   'Disponible',
-  'Es la suma de Caja, Nequi y Caja mayor al corte. Una venta fiada solo aumenta el disponible cuando se cobra.',
+  'Es la suma de Caja, Nequi y Caja mayor al corte. Datáfono entra al transferir. Una venta fiada solo aumenta el disponible cuando se cobra.',
 );
 const flowHelp = (
   'Flujo neto',
-  'Indica cuánto aumentó o disminuyó el dinero disponible. Suma los cobros de ventas y los abonos, y resta los egresos y lo que Valinor te devolvió. Mover dinero entre cuentas deja el flujo igual.',
+  'Indica cuánto aumentó o disminuyó el dinero disponible. Suma los cobros de ventas y los abonos, y resta los egresos y lo que Valinor te devolvió. Datáfono aporta el neto cuando se transfiere. Mover dinero entre Caja, Nequi y Caja mayor deja el flujo igual.',
 );
 const profitHelp = (
   'Ganancia estimada',

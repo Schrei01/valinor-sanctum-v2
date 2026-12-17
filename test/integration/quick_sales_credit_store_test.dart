@@ -106,14 +106,19 @@ void main() {
   test('credit is a virtual tender and creates no monetary identity', () async {
     await quick.ensureDefaults();
     final options = (await quick.load()).paymentOptions;
-    expect(options.map((o) => o.label), ['Efectivo', 'Nequi', 'Deudas']);
+    expect(options.map((o) => o.label), [
+      'Efectivo',
+      'Nequi',
+      'Datáfono',
+      'Deudas',
+    ]);
     final credit = options.singleWhere((o) => o.isCredit);
     expect(credit.id, QuickPaymentOption.creditId);
     expect(credit.cashAccountId, isEmpty);
     expect(credit.paymentMethodId, isEmpty);
-    expect(await count('quick_payment_options'), 2);
-    expect(await count('cash_accounts'), 2);
-    expect(await count('payment_methods'), 2);
+    expect(await count('quick_payment_options'), 3);
+    expect(await count('cash_accounts'), 3);
+    expect(await count('payment_methods'), 3);
     expect(await count('collections'), 0);
   });
 

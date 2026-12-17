@@ -19,83 +19,87 @@ class SqliteSupplierPaymentsStore implements SupplierPaymentsStore {
   static const _operator = 'system:local-operator';
 
   @override
-  Future<SupplierPaymentsSnapshot> load() =>
-      _database.database.transaction((txn) async {
-        await _profile(txn);
-        final balances = await _balances(txn);
-        final accounts = await txn.query(
-          'cash_accounts',
-          orderBy: 'name COLLATE NOCASE, id',
-        );
-        final methods = await txn.query(
-          'payment_methods',
-          orderBy: 'name COLLATE NOCASE, id',
-        );
-        final payables = await _payables(txn);
-        final requests = await txn.query(
-          'supplier_payment_requests',
-          where: "status IN ('prepared', 'rejected')",
-          orderBy: 'prepared_at_utc, command_id',
-        );
-        final rows = await txn.rawQuery('''
+  Future<SupplierPaymentsSnapshot> load() => _database.database.transaction((
+    txn,
+  ) async {
+    await _profile(txn);
+    final balances = await _balances(txn);
+    final accounts = await txn.query(
+      'cash_accounts',
+      where:
+          "id NOT IN (SELECT cash_account_id FROM quick_payment_options WHERE id='quick-default:DATAFONO')",
+      orderBy: 'name COLLATE NOCASE, id',
+    );
+    final methods = await txn.query(
+      'payment_methods',
+      where: "code<>'DATAFONO'",
+      orderBy: 'name COLLATE NOCASE, id',
+    );
+    final payables = await _payables(txn);
+    final requests = await txn.query(
+      'supplier_payment_requests',
+      where: "status IN ('prepared', 'rejected')",
+      orderBy: 'prepared_at_utc, command_id',
+    );
+    final rows = await txn.rawQuery('''
 SELECT c.*, d.command_id FROM supplier_payments c
 JOIN business_documents d ON d.id = c.document_id AND d.status = 'posted'
 JOIN journal_entries e ON e.document_id = d.id AND e.status = 'posted'
 ORDER BY c.paid_at_utc DESC, c.document_id
 ''');
-        final payments = <ConfirmedSupplierPayment>[];
-        for (final row in rows) {
-          final parts = await txn.query(
-            'supplier_payment_parts',
-            where: 'supplier_payment_id = ?',
-            whereArgs: [row['document_id']],
-            orderBy: 'sequence',
-          );
-          payments.add(
-            ConfirmedSupplierPayment(
-              documentId: row['document_id'] as String,
-              commandId: row['command_id'] as String,
-              payableId: row['payable_id'] as String,
-              label: row['purchase_label_snapshot'] as String,
-              supplierName: row['supplier_name_snapshot'] as String,
-              paidAtUtc: DateTime.parse(row['paid_at_utc'] as String).toUtc(),
-              totalMinor: row['total_minor'] as int,
-              remainingMinor: row['remaining_minor'] as int,
-              parts: parts.map(_storedPart).toList(),
+    final payments = <ConfirmedSupplierPayment>[];
+    for (final row in rows) {
+      final parts = await txn.query(
+        'supplier_payment_parts',
+        where: 'supplier_payment_id = ?',
+        whereArgs: [row['document_id']],
+        orderBy: 'sequence',
+      );
+      payments.add(
+        ConfirmedSupplierPayment(
+          documentId: row['document_id'] as String,
+          commandId: row['command_id'] as String,
+          payableId: row['payable_id'] as String,
+          label: row['purchase_label_snapshot'] as String,
+          supplierName: row['supplier_name_snapshot'] as String,
+          paidAtUtc: DateTime.parse(row['paid_at_utc'] as String).toUtc(),
+          totalMinor: row['total_minor'] as int,
+          remainingMinor: row['remaining_minor'] as int,
+          parts: parts.map(_storedPart).toList(),
+        ),
+      );
+    }
+    return SupplierPaymentsSnapshot(
+      accounts: accounts
+          .map(
+            (row) => CollectionAccount(
+              id: row['id'] as String,
+              name: row['name'] as String,
+              kind: row['kind'] as String,
+              isAvailable: row['is_available'] == 1,
+              isActive: row['is_active'] == 1,
+              balanceMinor: _signedInt64(
+                balances[row['ledger_account_id']] ?? BigInt.zero,
+                'Saldo registrado',
+              ),
             ),
-          );
-        }
-        return SupplierPaymentsSnapshot(
-          accounts: accounts
-              .map(
-                (row) => CollectionAccount(
-                  id: row['id'] as String,
-                  name: row['name'] as String,
-                  kind: row['kind'] as String,
-                  isAvailable: row['is_available'] == 1,
-                  isActive: row['is_active'] == 1,
-                  balanceMinor: _signedInt64(
-                    balances[row['ledger_account_id']] ?? BigInt.zero,
-                    'Saldo registrado',
-                  ),
-                ),
-              )
-              .toList(),
-          methods: methods
-              .map(
-                (row) => CollectionMethod(
-                  id: row['id'] as String,
-                  code: row['code'] as String,
-                  name: row['name'] as String,
-                  isActive: row['is_active'] == 1,
-                ),
-              )
-              .toList(),
-          payables: payables,
-          pendingPayments: requests.map(_prepared).toList(),
-          payments: payments,
-        );
-      });
+          )
+          .toList(),
+      methods: methods
+          .map(
+            (row) => CollectionMethod(
+              id: row['id'] as String,
+              code: row['code'] as String,
+              name: row['name'] as String,
+              isActive: row['is_active'] == 1,
+            ),
+          )
+          .toList(),
+      payables: payables,
+      pendingPayments: requests.map(_prepared).toList(),
+      payments: payments,
+    );
+  });
 
   @override
   Future<PreparedSupplierPayment> preparePayment(
@@ -705,7 +709,7 @@ JOIN business_documents d ON d.id = e.document_id AND d.status = 'posted'
     final rows = await txn.rawQuery(
       '''
 SELECT c.*, l.class ledger_class, l.role ledger_role, l.is_active ledger_active
-FROM cash_accounts c JOIN ledger_accounts l ON l.id = c.ledger_account_id WHERE c.id = ?
+FROM cash_accounts c JOIN ledger_accounts l ON l.id = c.ledger_account_id WHERE c.id = ? AND c.id NOT IN (SELECT cash_account_id FROM quick_payment_options WHERE id='quick-default:DATAFONO')
 ''',
       [id],
     );

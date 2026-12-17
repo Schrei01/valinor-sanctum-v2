@@ -199,7 +199,7 @@ void main() {
       }
       for (final (tab, label) in [
         'Ventas netas · Diciembre',
-        'Egresos de Caja y Nequi · Diciembre',
+        'Egresos y comisiones · Diciembre',
         'Meta de ganancia · Diciembre',
         'Inversión por recuperar · 2026',
         'Deudas por cobrar · 2026',
@@ -223,8 +223,9 @@ void main() {
               'Ventas por categoría': 'vendió en pesos',
               'Más vendidos · unidades': 'diez productos',
             },
-            {'Egresos de Caja y Nequi · Diciembre': 'correcciones de compras'},
+            {'Egresos y comisiones · Diciembre': 'correcciones de compras'},
             {
+              'Datáfono · Diciembre': 'importe bruto',
               'Autosostenibilidad · Diciembre': 'cuánto faltó',
               'Ganancia estimada': 'El margen',
             },

@@ -35,6 +35,7 @@ class _SplitPaymentDialogState extends State<SplitPaymentDialog> {
             [
               'EFECTIVO',
               'NEQUI',
+              'DATAFONO',
             ].any((code) => p.id == 'quick-default:$code') ||
             ['Efectivo', 'Nequi'].contains(p.label)),
       )

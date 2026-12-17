@@ -194,8 +194,8 @@ void main() {
         await app.database.query('quick_payment_options', orderBy: 'id'),
         firstOptions,
       );
-      expect(firstAccounts, hasLength(3));
-      expect(firstOptions, hasLength(2));
+      expect(firstAccounts, hasLength(4));
+      expect(firstOptions, hasLength(3));
       expect(
         firstOptions.every(
           (row) =>
@@ -216,6 +216,7 @@ void main() {
         TreasuryAccountRole.cash,
         TreasuryAccountRole.nequi,
         TreasuryAccountRole.reserve,
+        TreasuryAccountRole.card,
       ]);
       expect(snapshot.accounts.every((a) => a.balanceMinor == 0), isTrue);
       expect(snapshot.totalAvailableMinor, 0);

@@ -329,6 +329,15 @@ class _ReportsPageState extends State<ReportsPage> {
           ),
           valueKey: const Key('report-debtor-payments-transfer'),
         ),
+        const SizedBox(height: 6),
+        FinancialTotal(
+          label: 'Datáfono',
+          value: inventoryMoney(
+            data.debtorPaymentsFor(ReportAccountRole.card),
+            widget.profile,
+          ),
+          valueKey: const Key('report-debtor-payments-card'),
+        ),
       ],
     ),
   );
@@ -540,13 +549,13 @@ class _ReportsPageState extends State<ReportsPage> {
             'Egresos parciales: ${outflows.unpricedRecords} registro(s) sin importe válido.',
           ),
         _note(
-          'Ventas: Efectivo + Transferencia + Deudas; sin abonos. Egresos: salidas registradas de Caja y Nequi; sin transferencias internas.',
+          'Ventas: Efectivo + Transferencia + Datáfono + Deudas; sin abonos. Egresos: salidas de Caja y Nequi y comisiones de tarjeta; sin transferencias internas.',
         ),
         _note(
           'Deudores: saldo pendiente a la fecha y hora final, incluidos saldos anteriores al período. Las asignaciones posteriores no se aplican a cortes anteriores.',
         ),
         _note(
-          'Los egresos incluyen compras, gastos y costos de eventos pagados. Las transferencias entre cuentas no generan ventas ni egresos.',
+          'Los egresos incluyen compras, gastos y costos de eventos pagados. El total trasladado muestra el importe bruto. Solo la comisión de Datáfono cuenta como gasto.',
         ),
         if (data.unpricedTransferRecords > 0)
           _note(
@@ -666,9 +675,19 @@ class _ReportsPageState extends State<ReportsPage> {
                         textAlign: TextAlign.center,
                         style: const TextStyle(fontSize: 13),
                       ),
-                      _amount(
-                        'report-transfer-amount-$i',
-                        routes[i].amountMinor,
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.end,
+                        children: [
+                          _amount(
+                            'report-transfer-amount-$i',
+                            routes[i].amountMinor,
+                          ),
+                          if (routes[i].feeMinor > 0)
+                            Text(
+                              'Neto ${inventoryMoney(routes[i].amountMinor - routes[i].feeMinor, widget.profile)}',
+                              style: _muted,
+                            ),
+                        ],
                       ),
                     ],
                   ),
@@ -729,6 +748,14 @@ class _ReportsPageState extends State<ReportsPage> {
         for (final entry in [
           ('Caja', 'cash', cash),
           ('Nequi', 'nequi', transfer),
+          if (data.accounts.any((a) => a.role == ReportAccountRole.card))
+            (
+              'Datáfono',
+              'card',
+              data.accounts
+                  .where((a) => a.role == ReportAccountRole.card)
+                  .firstOrNull,
+            ),
         ])
           TableRow(
             children: [
@@ -767,6 +794,13 @@ class _ReportsPageState extends State<ReportsPage> {
         totals.transferTotalMinor,
         totals.knownTransferMinor,
         totals.unpricedTransferSales,
+      ),
+      _saleRow(
+        'report-sales-card',
+        'Datáfono',
+        totals.cardMinor,
+        totals.cardMinor,
+        0,
       ),
       _saleRow(
         'report-sales-credit',
@@ -828,7 +862,13 @@ class _ReportsPageState extends State<ReportsPage> {
         totals.transferMinor,
         totals.unpricedTransferRecords,
       ),
-      const SizedBox(height: 30),
+      _saleRow(
+        'report-card-fees',
+        'Comisión de tarjeta',
+        totals.feeMinor,
+        totals.feeMinor,
+        0,
+      ),
       _saleRow(
         'report-outflows-total',
         'Total egresos',

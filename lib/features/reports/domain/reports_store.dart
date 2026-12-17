@@ -84,7 +84,7 @@ enum ReportMovementKind {
   other,
 }
 
-enum ReportAccountRole { cash, transfer, reserve, other }
+enum ReportAccountRole { cash, transfer, reserve, card, other }
 
 class ReportAccount {
   const ReportAccount({
@@ -137,6 +137,7 @@ class ReportSaleLine {
     required this.cashMinor,
     required this.transferMinor,
     required this.creditMinor,
+    this.cardMinor = 0,
     required this.isEvent,
     this.voucherMinor = 0,
     this.discountMinor = 0,
@@ -154,7 +155,8 @@ class ReportSaleLine {
       costMinor,
       cashMinor,
       transferMinor,
-      creditMinor;
+      creditMinor,
+      cardMinor;
   final bool isEvent;
   final int voucherMinor;
   final int discountMinor;
@@ -181,12 +183,14 @@ class ReportItem {
     paymentMethod: [
       if (sale.cashMinor > 0) 'Efectivo',
       if (sale.transferMinor > 0) 'Transferencia',
+      if (sale.cardMinor > 0) 'Datáfono',
       if (sale.creditMinor > 0) 'Deudas',
       if (sale.voucherMinor > 0) 'Bono',
       if (sale.discountMinor > 0) 'Descuento',
       if (BigInt.from(sale.salesMinor) >
           BigInt.from(sale.cashMinor) +
               BigInt.from(sale.transferMinor) +
+              BigInt.from(sale.cardMinor) +
               BigInt.from(sale.creditMinor))
         'Otro',
       if (sale.salesMinor == 0 &&
@@ -309,6 +313,7 @@ class ReportProduct {
 
 class ReportTransfer {
   const ReportTransfer({
+    this.feeMinor = 0,
     required this.documentId,
     required this.occurredAtUtc,
     required this.sourceAccountId,
@@ -319,6 +324,7 @@ class ReportTransfer {
     required this.note,
     this.isHistorical = false,
   });
+  final int feeMinor;
   final String documentId,
       sourceAccountId,
       sourceName,
@@ -331,7 +337,9 @@ class ReportTransfer {
 }
 
 class ReportTransferRoute {
+  final int feeMinor;
   const ReportTransferRoute({
+    this.feeMinor = 0,
     required this.sourceName,
     required this.destinationName,
     required this.count,
@@ -496,6 +504,7 @@ class ReportsSnapshot {
               sourceName: e.key.$1,
               destinationName: e.key.$2,
               count: e.value.length,
+              feeMinor: reportSum(e.value.map((t) => t.feeMinor)),
               amountMinor: reportSum(e.value.map((t) => t.amountMinor)),
             ),
           )
@@ -581,7 +590,10 @@ class ReportsSnapshot {
               m.kind != ReportMovementKind.investmentRefund &&
               m.kind != ReportMovementKind.opening,
         )
-        .fold(BigInt.zero, (sum, m) => sum - BigInt.from(m.amountMinor)),
+        .fold(
+          BigInt.from(outflowTotals.feeMinor),
+          (sum, m) => sum - BigInt.from(m.amountMinor),
+        ),
   );
   int get additionalDebtMinor => reportSum(
     debtChanges.where((d) => !d.isLegacyAssignment).map((d) => d.amountMinor),
@@ -679,6 +691,7 @@ class ReportSalesTotals {
     required this.cashMinor,
     required this.transferMinor,
     required this.creditMinor,
+    this.cardMinor = 0,
     this.otherMinor = 0,
     this.estimatedCashMinor = 0,
     this.estimatedTransferMinor = 0,
@@ -693,23 +706,26 @@ class ReportSalesTotals {
   factory ReportSalesTotals.fromNative(Iterable<ReportSaleLine> sales) {
     final cash = reportSum(sales.map((s) => s.cashMinor));
     final transfer = reportSum(sales.map((s) => s.transferMinor));
+    final card = reportSum(sales.map((s) => s.cardMinor));
     final credit = reportSum(sales.map((s) => s.creditMinor));
     final other = reportMinor(
       BigInt.from(reportSum(sales.map((s) => s.salesMinor))) -
           BigInt.from(cash) -
           BigInt.from(transfer) -
+          BigInt.from(card) -
           BigInt.from(credit),
     );
     return ReportSalesTotals(
       cashMinor: cash,
       transferMinor: transfer,
       creditMinor: credit,
+      cardMinor: card,
       otherMinor: other,
     );
   }
 
   /// Exact native revenue. Archived estimates remain separate below.
-  final int cashMinor, transferMinor, creditMinor, otherMinor;
+  final int cashMinor, transferMinor, cardMinor, creditMinor, otherMinor;
   final int estimatedCashMinor,
       estimatedTransferMinor,
       estimatedCreditMinor,
@@ -738,6 +754,7 @@ class ReportSalesTotals {
   int get knownTotalMinor => reportSum([
     knownCashMinor,
     knownTransferMinor,
+    cardMinor,
     knownCreditMinor,
     knownOtherMinor,
   ]);
@@ -752,6 +769,7 @@ class ReportSalesTotals {
     for (final value in [
       cashMinor,
       transferMinor,
+      cardMinor,
       creditMinor,
       otherMinor,
       estimatedCashMinor,
@@ -776,7 +794,9 @@ class ReportSalesTotals {
 
 /// Registered money leaving Caja/Nequi; transfers and openings are excluded.
 class ReportOutflowTotals {
+  final int feeMinor;
   const ReportOutflowTotals({
+    this.feeMinor = 0,
     required this.cashMinor,
     required this.transferMinor,
     this.unpricedCashRecords = 0,
@@ -815,13 +835,14 @@ class ReportOutflowTotals {
       unpricedTransferRecords;
   final bool includesPurchaseCorrections;
   int get unpricedRecords => unpricedCashRecords + unpricedTransferRecords;
-  int get knownTotalMinor => reportSum([cashMinor, transferMinor]);
+  int get knownTotalMinor => reportSum([cashMinor, transferMinor, feeMinor]);
   int? get cashTotalMinor => unpricedCashRecords == 0 ? cashMinor : null;
   int? get transferTotalMinor =>
       unpricedTransferRecords == 0 ? transferMinor : null;
   int? get totalMinor => unpricedRecords == 0 ? knownTotalMinor : null;
   void validate() {
     if ([
+      feeMinor,
       if (!includesPurchaseCorrections) cashMinor,
       if (!includesPurchaseCorrections) transferMinor,
       unpricedCashRecords,

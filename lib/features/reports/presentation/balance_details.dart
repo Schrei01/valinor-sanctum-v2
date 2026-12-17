@@ -93,7 +93,13 @@ extension _Details on _BalancePanelState {
       Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _line('Caja y Nequi', money(m.outflows)),
+          _line(
+            'Caja y Nequi',
+            money(
+              m.outflows == null ? null : reportSum([m.outflows!, -m.cardFees]),
+            ),
+          ),
+          if (m.cardFees > 0) _line('Comisión de tarjeta', money(m.cardFees)),
           _line(
             'Inversión para operar',
             money(m.tracked && m.activity ? m.operatingFunding : null),
