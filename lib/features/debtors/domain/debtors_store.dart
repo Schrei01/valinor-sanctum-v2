@@ -10,11 +10,23 @@ class DebtorSummary {
     required this.balanceMinor,
     this.isActive = true,
     this.hasOpening = false,
+    this.creditDeadline,
   });
   final String id, name;
   final int balanceMinor;
   final bool isActive;
   final bool hasOpening;
+  final DateTime? creditDeadline;
+
+  String? deadlineNotice(DateTime now) {
+    final end = creditDeadline;
+    if (balanceMinor <= 0 || end == null) return null;
+    final days = end.difference(CreditPolicy.bogotaDay(now)).inDays;
+    if (days < 1 || days > 15) return null;
+    final date =
+        '${end.day.toString().padLeft(2, '0')}/${end.month.toString().padLeft(2, '0')}/${end.year}';
+    return days == 1 ? 'Vence mañana ($date)' : 'Vence en $days días ($date)';
+  }
 }
 
 class DebtorChargeProduct {

@@ -331,6 +331,7 @@ AND l.class='asset' AND l.role='cash' ORDER BY c.name COLLATE NOCASE,c.id
           ),
         );
       }
+      final deadlines = await SqliteCreditPolicy.deadlines(txn);
       return QuickSalesSnapshot(
         accounts: accounts,
         memberships: await SqliteMembershipStore.read(
@@ -353,6 +354,7 @@ GROUP BY debtor.id ORDER BY debtor.name COLLATE NOCASE,debtor.id''',
                     id: r['id'] as String,
                     name: r['name'] as String,
                     balanceMinor: r['balance_minor'] as int,
+                    creditDeadline: deadlines[r['id']],
                     isActive: r['is_active'] == 1,
                   ),
                 )

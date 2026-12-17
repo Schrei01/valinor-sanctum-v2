@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:valinor_sanctum_2/features/debtors/presentation/debt_deadline_alert.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:valinor_sanctum_2/features/debtors/domain/credit_policy.dart';
@@ -8,6 +9,57 @@ import 'package:valinor_sanctum_2/features/debtors/domain/debtors_store.dart';
 import '../support/fake_debtors_store.dart';
 
 void main() {
+  testWidgets(
+    'deadline banner covers the final fifteen Bogota days and lists nearest first',
+    (tester) async {
+      var opened = false;
+      DebtorSummary debtor(String name, int day, {int balance = 100}) =>
+          DebtorSummary(
+            id: name,
+            name: name,
+            balanceMinor: balance,
+            creditDeadline: DateTime.utc(2027, 1, day),
+          );
+      final ana = debtor('Ana', 15);
+      expect(ana.deadlineNotice(DateTime.utc(2026, 12, 31, 4, 59)), isNull);
+      expect(
+        ana.deadlineNotice(DateTime.utc(2027, 1, 15, 4, 59)),
+        contains('mañana'),
+      );
+      expect(ana.deadlineNotice(DateTime.utc(2027, 1, 15, 5)), isNull);
+      Widget page(List<DebtorSummary> people) => MaterialApp(
+        home: Scaffold(
+          body: DebtDeadlineAlert(
+            people: people,
+            now: DateTime.utc(2026, 12, 31, 5),
+            onOpen: () {
+              opened = true;
+            },
+          ),
+        ),
+      );
+      await tester.pumpWidget(
+        page([
+          ana,
+          debtor('Bea', 1),
+          debtor('Paz', 7, balance: 0),
+          debtor('Leo', 16),
+        ]),
+      );
+      expect(find.textContaining('Bea · Vence mañana'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('debt-deadline-alert')));
+      await tester.pumpAndSettle();
+      expect(find.text('Vence en 15 días (15/01/2027)'), findsOneWidget);
+      expect(find.text('Paz'), findsNothing);
+      expect(find.text('Leo'), findsNothing);
+      await tester.tap(find.text('Ver deudores'));
+      await tester.pumpAndSettle();
+      expect(opened, isTrue);
+      await tester.pumpWidget(page([debtor('Ana', 15, balance: 0)]));
+      expect(find.byKey(const Key('debt-deadline-alert')), findsNothing);
+    },
+  );
+
   testWidgets(
     'loan dialog can close after a rejected confirmation without closing the credit warning',
     (tester) async {

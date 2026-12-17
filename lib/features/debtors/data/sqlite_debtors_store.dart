@@ -173,6 +173,7 @@ JOIN journal_entries entry ON entry.document_id=document.id AND entry.status='po
         where: "status='prepared'",
         orderBy: 'prepared_at_utc,command_id',
       );
+      final deadlines = await SqliteCreditPolicy.deadlines(txn);
       return DebtorsSnapshot(
         debtors: people
             .map(
@@ -182,6 +183,7 @@ JOIN journal_entries entry ON entry.document_id=document.id AND entry.status='po
                 balanceMinor: _minor(balances[p['id']] ?? BigInt.zero),
                 isActive: p['is_active'] == 1,
                 hasOpening: p['has_opening'] == 1,
+                creditDeadline: deadlines[p['id']],
               ),
             )
             .toList(),

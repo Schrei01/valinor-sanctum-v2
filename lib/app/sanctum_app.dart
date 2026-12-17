@@ -16,6 +16,8 @@ import '../features/inventory/application/inventory_controller.dart';
 import '../features/inventory/presentation/catalog_page.dart';
 import '../features/inventory/presentation/purchases_page.dart';
 import '../features/debtors/application/debtors_controller.dart';
+import '../features/debtors/domain/debtors_store.dart';
+import '../features/debtors/presentation/debt_deadline_alert.dart';
 import '../features/debtors/presentation/debtors_page.dart';
 import '../features/reports/application/reports_controller.dart';
 import '../features/reports/presentation/reports_page.dart';
@@ -93,6 +95,22 @@ class _WorkspaceShellState extends State<_WorkspaceShell> {
   InventoryController? _inventory;
   GlobalKey<CatalogPageState> _catalogKey = GlobalKey<CatalogPageState>();
   DebtorsController? _debtors;
+  final _deadlinePeople = ValueNotifier<List<DebtorSummary>>(const []);
+  // Both screens publish a fresh snapshot after confirmed payments or credit.
+  void _watchPeople(
+    Listenable controller,
+    List<DebtorSummary>? Function() read,
+  ) {
+    List<DebtorSummary>? previous;
+    controller.addListener(() {
+      final next = read();
+      if (next != null && !identical(next, previous)) {
+        previous = next;
+        _deadlinePeople.value = next;
+      }
+    });
+  }
+
   ReportsController? _reports;
   QuickSalesController? _quickSales;
   StockIntakeController? _stockIntake;
@@ -175,6 +193,7 @@ class _WorkspaceShellState extends State<_WorkspaceShell> {
   void dispose() {
     widget.controller.discountsStore?.lock();
     _membershipClock?.cancel();
+    _deadlinePeople.dispose();
     HardwareKeyboard.instance.removeHandler(_handleCatalogShortcut);
     _exitListener.dispose();
     _inventory?.dispose();
@@ -236,6 +255,9 @@ class _WorkspaceShellState extends State<_WorkspaceShell> {
                 store: quickSalesStore,
                 discountsStore: controller.discountsStore,
               );
+        if (_quickSales != null) {
+          _watchPeople(_quickSales!, () => _quickSales?.snapshot?.debtors);
+        }
       }
       if (_quickSales != null &&
           controller.profile != null &&
@@ -257,6 +279,9 @@ class _WorkspaceShellState extends State<_WorkspaceShell> {
         _debtors = debtorsStore == null
             ? null
             : DebtorsController(store: debtorsStore);
+        if (_debtors != null) {
+          _watchPeople(_debtors!, () => _debtors?.snapshot?.debtors);
+        }
       }
       final treasuryStore = controller.treasuryStore;
       final treasuryOperationStore = controller.treasuryOperationStore;
@@ -364,6 +389,14 @@ class _WorkspaceShellState extends State<_WorkspaceShell> {
                         _Header(
                           businessName: controller.profile?.businessName,
                           isProduction: widget.isProduction,
+                        ),
+                        ValueListenableBuilder<List<DebtorSummary>>(
+                          valueListenable: _deadlinePeople,
+                          builder: (context, people, _) => DebtDeadlineAlert(
+                            people: people,
+                            now: DateTime.now().toUtc(),
+                            onOpen: () => _selectSection(3),
+                          ),
                         ),
                         if (_quickSales != null)
                           ListenableBuilder(
@@ -723,7 +756,7 @@ class _Sidebar extends StatelessWidget {
                   ),
                   SizedBox(height: 6),
                   Text(
-                    isProduction ? 'Versión 1.20.0' : 'Versión 0.65.1',
+                    isProduction ? 'Versión 1.20.0' : 'Versión 0.66.0',
                     style: TextStyle(color: Colors.white60, fontSize: 12),
                   ),
                 ],
