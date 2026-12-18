@@ -53,6 +53,7 @@ class TreasuryOperationController extends ChangeNotifier {
     required String sourceAccountId,
     String? destinationAccountId,
     int? feeMinor,
+    int feeCents = 0,
     required int amountMinor,
     required String reason,
     String? note,
@@ -104,6 +105,12 @@ class TreasuryOperationController extends ChangeNotifier {
           amountMinor > snapshot!.investmentMinor) {
         throw ArgumentError('La devolución supera la inversión pendiente.');
       }
+      if (feeCents < 0 ||
+          feeCents > 99 ||
+          (feeCents > 0 && (feeMinor == null || feeMinor >= amountMinor))) {
+        throw ArgumentError('Revisa los centavos de comisión.');
+      }
+      final carry = feeCents > (destination?.cents ?? 0) ? 1 : 0;
       if (destination?.role == TreasuryAccountRole.card ||
           (source?.role == TreasuryAccountRole.card) != (feeMinor != null) ||
           (feeMinor != null && (feeMinor < 0 || feeMinor > amountMinor))) {
@@ -133,7 +140,8 @@ class TreasuryOperationController extends ChangeNotifier {
         sourceAccountId: sourceAccountId,
         destinationAccountId: destination?.id,
         amountMinor: amountMinor,
-        feeMinor: feeMinor,
+        feeMinor: feeMinor == null ? null : feeMinor + carry,
+        feeDelta: feeCents - carry * 100,
         reason: kind == TreasuryOperationKind.transfer
             ? 'Transferencia'
             : normalizedReason,

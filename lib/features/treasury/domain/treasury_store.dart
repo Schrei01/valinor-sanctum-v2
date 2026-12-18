@@ -9,11 +9,13 @@ class TreasuryAccount {
     required this.name,
     required this.role,
     required this.balanceMinor,
+    this.cents = 0,
   });
   final String id;
   final String name;
   final TreasuryAccountRole role;
   final int balanceMinor;
+  final int cents;
 }
 
 /// The net movement of one account in one posted business document.
@@ -26,6 +28,8 @@ class TreasuryMovement {
     required this.occurredAtUtc,
     required this.concept,
     this.feeMinor = 0,
+    this.feeDelta = 0,
+    this.amountDelta = 0,
     required this.amountMinor,
   });
   final String id;
@@ -35,6 +39,8 @@ class TreasuryMovement {
   final DateTime occurredAtUtc;
   final String concept;
   final int feeMinor;
+  final int feeDelta;
+  final int amountDelta;
   final int amountMinor;
 }
 
@@ -61,6 +67,12 @@ class TreasurySnapshot {
   /// At most 50 movements per account, newest first with stable ID tie breaks.
   final List<TreasuryMovement> movements;
 
+  int centsFor(TreasuryAccountRole role) =>
+      accounts.where((a) => a.role == role).fold<int>(0, (v, a) => v + a.cents);
+  int get availableCents =>
+      centsFor(TreasuryAccountRole.cash) +
+      centsFor(TreasuryAccountRole.nequi) +
+      centsFor(TreasuryAccountRole.reserve);
   int get cashMinor => _sum({TreasuryAccountRole.cash});
   int get nequiMinor => _sum({TreasuryAccountRole.nequi});
   int get cardMinor => _sum({TreasuryAccountRole.card});

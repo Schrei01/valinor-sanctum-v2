@@ -61,6 +61,7 @@ class SqliteTreasuryOperationStore implements TreasuryOperationStore {
     await _profile(txn);
     final accounts = await _accounts(txn);
     final balances = await _balances(txn);
+    final cents = await settlementCents(txn);
     final pending = await txn.query(
       'treasury_operation_requests',
       where: "status IN ('prepared','rejected')",
@@ -83,6 +84,7 @@ WHERE r.status='confirmed'
               id: row['id'] as String,
               name: row['name'] as String,
               role: row['treasury_role'] as TreasuryAccountRole,
+              cents: cents[row['id']] ?? 0,
               balanceMinor: treasuryCheckedMinor(
                 balances[row['ledger_account_id']] ?? BigInt.zero,
                 'Saldo de ${row['name']}',
@@ -122,6 +124,12 @@ WHERE r.status='confirmed'
   Future<PreparedTreasuryOperation> prepare(
     TreasuryOperationCommand command,
   ) async {
+    if (command.feeDelta != 0 &&
+        (command.feeMinor == null ||
+            command.feeDelta > 99 ||
+            command.feeDelta < -99)) {
+      throw const TreasuryValidationException('Comisión incorrecta.');
+    }
     if (command.feeMinor != null &&
         command.kind != TreasuryOperationKind.transfer) {
       throw const TreasuryValidationException(
@@ -164,9 +172,15 @@ WHERE r.status='confirmed'
           ? null
           : _account(accounts, command.destinationAccountId!);
       _validateRoute(command, source, destination);
+      if (command.feeDelta != 0 && profile.moneyScale != 0) {
+        throw const TreasuryValidationException(
+          'Escala de comisión incorrecta.',
+        );
+      }
       if (command.kind == TreasuryOperationKind.expense) {
         await _expenseAccount(txn);
       }
+      await _validateCents(txn, command);
       await _fundsAndChronology(txn, source, destination, command);
       final canonical = jsonEncode({
         'version': 1,
@@ -268,6 +282,7 @@ WHERE r.status='confirmed'
         (command.feeMinor ?? 0) > 0) {
       await _expenseAccount(txn);
     }
+    await _validateCents(txn, command);
     await _fundsAndChronology(txn, source, destination, command);
     final now = DateTime.now().toUtc().toIso8601String();
     await _operatorRow(txn, now);
@@ -736,6 +751,7 @@ WHERE l.account_id=?
       'destinationAccountId': c.destinationAccountId,
       'amountMinor': c.amountMinor,
       if (c.feeMinor != null) 'feeMinor': c.feeMinor,
+      if (c.feeDelta != 0) 'feeDelta': c.feeDelta,
       'reason': reason,
       'note': note,
       'occurredAtUtc': c.occurredAtUtc.toIso8601String(),
@@ -753,6 +769,7 @@ WHERE l.account_id=?
         destinationAccountId: p['destinationAccountId'] as String?,
         amountMinor: p['amountMinor'] as int,
         feeMinor: p['feeMinor'] as int?,
+        feeDelta: p['feeDelta'] as int? ?? 0,
         reason: p['reason'] as String,
         note: p['note'] as String?,
         occurredAtUtc: DateTime.parse(p['occurredAtUtc'] as String).toUtc(),
@@ -838,5 +855,48 @@ WHERE l.account_id=?
       );
     }
     return '${local.year.toString().padLeft(4, '0')}-${local.month.toString().padLeft(2, '0')}-${local.day.toString().padLeft(2, '0')}';
+  }
+}
+
+// Each posted payout leaves the whole-peso ledger spendable and a carry
+// between 0 and 99 cents. Never derive this from the limited movement list.
+Future<Map<String, int>> settlementCents(DatabaseExecutor txn) async {
+  final rows = await txn.rawQuery(
+    '''SELECT o.destination_account_id id,json_extract(r.canonical_payload,'\$.feeDelta') delta
+ FROM treasury_operations o JOIN treasury_operation_requests r ON o.request_id=r.command_id
+ JOIN business_documents d ON d.id=o.document_id AND d.status='posted'
+ JOIN journal_entries e ON e.document_id=d.id AND e.status='posted'
+ WHERE r.status='confirmed' AND json_type(r.canonical_payload,'\$.feeDelta') IS NOT NULL''',
+  );
+  final result = <String, int>{};
+  for (final row in rows) {
+    final id = row['id'] as String;
+    result[id] = (result[id] ?? 0) - (row['delta'] as int);
+  }
+  if (result.values.any((v) => v < 0 || v > 99)) {
+    throw const TreasuryValidationException(
+      'Revisa los centavos de los traslados de Datáfono.',
+    );
+  }
+  return result;
+}
+
+Future<void> _validateCents(
+  DatabaseExecutor txn,
+  TreasuryOperationCommand c,
+) async {
+  if (c.feeDelta == 0) return;
+  final remaining =
+      ((await settlementCents(txn))[c.destinationAccountId] ?? 0) - c.feeDelta;
+  if (remaining < 0 ||
+      remaining > 99 ||
+      c.feeMinor == null ||
+      c.feeDelta < -99 ||
+      c.feeDelta > 99 ||
+      (c.feeMinor == 0 && c.feeDelta < 0) ||
+      (c.netMinor == 0 && c.feeDelta > 0)) {
+    throw const TreasuryValidationException(
+      'Revisa la comisión y actualiza el saldo de destino.',
+    );
   }
 }
