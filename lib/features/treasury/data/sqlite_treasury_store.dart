@@ -1,3 +1,4 @@
+import 'sqlite_treasury_operation_store.dart' show settlementCents;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import '../../../core/infrastructure/database/app_database.dart';
@@ -129,7 +130,8 @@ SELECT l.debit_minor,l.credit_minor,c.id cash_account_id,c.name account_name,
  debtor_payment.name_snapshot debtor_name,
  col.sale_label_snapshot,col.customer_name_snapshot,
  pay.supplier_name_snapshot,
- op.kind treasury_kind,op.fee_minor,op.source_account_id treasury_source_account_id,
+ op.kind treasury_kind,op.fee_minor,op.destination_account_id dest_id,op.destination_account_name_snapshot dest_name,
+ json_extract(req.canonical_payload,'\$.feeDelta') delta,op.source_account_id treasury_source_account_id,
  op.source_account_name_snapshot treasury_source_name,
  op.destination_account_name_snapshot treasury_destination_name,
  op.reason treasury_reason,op.note treasury_note,
@@ -148,6 +150,7 @@ JOIN ledger_accounts a ON a.id=l.account_id AND a.class='asset' AND a.role='cash
 LEFT JOIN collections col ON col.document_id=d.id
 LEFT JOIN supplier_payments pay ON pay.document_id=d.id
 LEFT JOIN treasury_operations op ON op.document_id=d.id
+LEFT JOIN treasury_operation_requests req ON req.command_id=op.request_id
 LEFT JOIN events event ON event.document_id=d.id
 LEFT JOIN event_correction_payments correction_payment ON correction_payment.document_id=d.id
 LEFT JOIN debtor_payments debtor_payment ON debtor_payment.document_id=d.id
@@ -168,12 +171,30 @@ ORDER BY d.occurred_at_utc DESC,d.id,c.id,l.sequence,l.id
       ), () => _MovementAccumulator(line));
       movement.amount += amount;
     }
+    // A net payout below one peso may have no whole-peso destination line.
+    for (final line in lines) {
+      if (line['delta'] == null ||
+          line['cash_account_id'] != line['treasury_source_account_id']) {
+        continue;
+      }
+      final dest = line['dest_id'] as String;
+      grouped.putIfAbsent(
+        (line['document_id'] as String, dest),
+        () => _MovementAccumulator({
+          ...line,
+          'cash_account_id': dest,
+          'account_name': line['dest_name'],
+        }),
+      );
+    }
+    final cents = await settlementCents(txn);
     final accounts = accountRows.map((row) {
       final id = row['id'] as String;
       return TreasuryAccount(
         id: id,
         name: row['name'] as String,
         role: roles[id] ?? TreasuryAccountRole.other,
+        cents: cents[id] ?? 0,
         balanceMinor: treasuryCheckedMinor(
           balances[id] ?? BigInt.zero,
           'Saldo de ${row['name']}',
@@ -415,6 +436,10 @@ class _MovementAccumulator {
       documentId: document,
       occurredAtUtc: DateTime.parse(row['occurred_at_utc'] as String).toUtc(),
       concept: concept,
+      feeDelta: row['treasury_source_account_id'] == account
+          ? (row['delta'] as int? ?? 0)
+          : 0,
+      amountDelta: row['dest_id'] == account ? -(row['delta'] as int? ?? 0) : 0,
       feeMinor: row['treasury_source_account_id'] == account
           ? (row['fee_minor'] as int? ?? 0)
           : 0,

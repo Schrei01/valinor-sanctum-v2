@@ -1,3 +1,4 @@
+import 'settlement_money.dart';
 import '../../../core/presentation/grouped_number_formatter.dart';
 import 'dart:async';
 
@@ -191,7 +192,7 @@ class _TreasuryOperationsPanelState extends State<TreasuryOperationsPanel> {
                     ),
                     if (pending.command.feeMinor != null)
                       Text(
-                        'Comisión ${inventoryMoney(pending.command.feeMinor!, widget.profile)} · Recibe ${inventoryMoney(pending.command.netMinor, widget.profile)}',
+                        'Comisión ${settlementMoney(pending.command.feeMinor!, pending.command.feeDelta, widget.profile)} · Recibe ${settlementMoney(pending.command.netMinor, -pending.command.feeDelta, widget.profile)}',
                       ),
                     Text(pending.command.reason),
                     if (pending.command.note != null)
@@ -259,19 +260,22 @@ class _OperationDialogState extends State<_OperationDialog> {
       _accounts.any(
         (a) => a.id == _sourceId && a.role == TreasuryAccountRole.card,
       );
+  int get _factor => widget.profile.moneyScale == 0 ? 100 : 1;
   int _parseFee() {
     final gross = _parseAmount();
+    final scaled = BigInt.from(gross) * BigInt.from(_factor);
+    if (!scaled.isValidInt) throw const FormatException();
     final value = _percent
-        ? cardCommission(gross, _fee.text)
+        ? cardCommission(scaled.toInt(), _fee.text)
         : Money.parseEsCo(
             _fee.text,
             currency: widget.profile.currencyCode,
-            scale: widget.profile.moneyScale,
+            scale: _factor == 100 ? 2 : widget.profile.moneyScale,
           ).minorUnits;
     if (_fee.text.trim().isEmpty ||
         _fee.text.trim().startsWith('-') ||
         value < 0 ||
-        value > gross) {
+        value > scaled.toInt()) {
       throw const FormatException();
     }
     return value;
@@ -280,7 +284,7 @@ class _OperationDialogState extends State<_OperationDialog> {
   String _preview() {
     try {
       final fee = _parseFee();
-      return 'Comisión: ${inventoryMoney(fee, widget.profile)} · Recibe: ${inventoryMoney(_parseAmount() - fee, widget.profile)}';
+      return 'Comisión: ${settlementMoney(fee ~/ _factor, fee % _factor, widget.profile)} · Recibe: ${settlementMoney(_parseAmount() - fee ~/ _factor, -(fee % _factor), widget.profile)}';
     } catch (_) {
       return 'Indica la comisión. Si no hubo cobro, escribe 0.';
     }
@@ -318,11 +322,18 @@ class _OperationDialogState extends State<_OperationDialog> {
         scale: widget.profile.moneyScale,
       ).formatEsCo(groupThousands: false);
       if (command.feeMinor != null) {
-        _fee.text = Money.fromMinorUnits(
-          command.feeMinor!,
-          currency: widget.profile.currencyCode,
-          scale: widget.profile.moneyScale,
-        ).formatEsCo(groupThousands: false);
+        _fee.text = _factor == 100
+            ? settlementMoney(
+                command.feeMinor!,
+                command.feeDelta,
+                widget.profile,
+                input: true,
+              )
+            : Money.fromMinorUnits(
+                command.feeMinor!,
+                currency: widget.profile.currencyCode,
+                scale: widget.profile.moneyScale,
+              ).formatEsCo(groupThousands: false);
       }
       _note.text = command.note ?? '';
       if (_expense) _reason = command.reason;
@@ -350,7 +361,8 @@ class _OperationDialogState extends State<_OperationDialog> {
       sourceAccountId: _sourceId!,
       destinationAccountId: _transfer ? _destinationId : null,
       amountMinor: _parseAmount(),
-      feeMinor: _card ? _parseFee() : null,
+      feeMinor: _card ? _parseFee() ~/ _factor : null,
+      feeCents: _card ? _parseFee() % _factor : 0,
       reason: _expense
           ? _reason
           : _refund
@@ -446,7 +458,7 @@ class _OperationDialogState extends State<_OperationDialog> {
                   if (source != null) ...[
                     const SizedBox(height: 8),
                     Text(
-                      'Saldo disponible: ${inventoryMoney(source.balanceMinor, widget.profile)}',
+                      'Saldo disponible: ${settlementMoney(source.balanceMinor, source.cents, widget.profile)}',
                       key: const Key('treasury-operation-balance'),
                     ),
                   ],
