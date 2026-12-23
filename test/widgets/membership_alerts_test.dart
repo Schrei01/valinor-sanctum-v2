@@ -5,6 +5,42 @@ import 'package:valinor_sanctum_2/features/memberships/presentation/membership_a
 import 'package:valinor_sanctum_2/features/memberships/presentation/memberships_page.dart';
 
 void main() {
+  testWidgets('expiry notice ends at Bogota midnight after one expired day', (
+    tester,
+  ) async {
+    final person = Membership(
+      personId: 'a',
+      name: 'Ana',
+      email: '',
+      starts: DateTime.utc(2026, 12, 1),
+      ends: DateTime.utc(2027, 1, 1),
+    );
+    for (final (now, status) in [
+      (DateTime.utc(2026, 12, 29, 4, 59), null),
+      (DateTime.utc(2026, 12, 29, 5), 'Por vencer · 3 días'),
+      (DateTime.utc(2027, 1, 1, 5), 'Vence hoy'),
+      (DateTime.utc(2027, 1, 2, 5), 'Vencida'),
+      (DateTime.utc(2027, 1, 3, 4, 59), 'Vencida'),
+      (DateTime.utc(2027, 1, 3, 5), null),
+    ]) {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: MembershipAlerts(members: [person], now: now, onOpen: () {}),
+          ),
+        ),
+      );
+      expect(
+        find.byKey(const ValueKey('membership-expiry-alert')),
+        status == null ? findsNothing : findsOneWidget,
+      );
+      if (status != null) {
+        expect(find.textContaining('Ana · $status'), findsOneWidget);
+      }
+    }
+    expect(person.statusAt(DateTime.utc(2027, 1, 3, 5)), 'Vencida');
+  });
+
   for (final width in [1120.0, 400.0]) {
     testWidgets(
       'birthday alerts include expired and never-paid people at $width',
@@ -62,7 +98,7 @@ void main() {
         );
         expect(
           find.byKey(const ValueKey('membership-expiry-alert')),
-          findsOneWidget,
+          findsNothing,
         );
         final birthday = find.byKey(
           const ValueKey('membership-birthday-alert'),
