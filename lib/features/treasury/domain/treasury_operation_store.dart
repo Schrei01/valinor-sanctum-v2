@@ -37,6 +37,7 @@ class TreasuryOperationCommand {
     required this.commandId,
     required this.kind,
     this.feeMinor,
+    this.feeDelta = 0,
     required this.sourceAccountId,
     this.destinationAccountId,
     required this.amountMinor,
@@ -47,6 +48,10 @@ class TreasuryOperationCommand {
   final String commandId;
   final TreasuryOperationKind kind;
   final int? feeMinor;
+
+  /// Exact fee in hundredths = feeMinor * 100 + feeDelta for whole-peso profiles.
+  /// The inverse delta belongs to the destination, never to the card.
+  final int feeDelta;
   int get netMinor => amountMinor - (feeMinor ?? 0);
   final String sourceAccountId;
   final String? destinationAccountId;

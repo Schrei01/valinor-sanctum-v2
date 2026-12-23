@@ -69,6 +69,7 @@ void main() {
   Future<void> open(
     WidgetTester tester, {
     Size size = const Size(1120, 1050),
+    bool pesos = false,
   }) async {
     await tester.binding.setSurfaceSize(size);
     addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -83,7 +84,16 @@ void main() {
             child: TreasuryPage(
               controller: treasury,
               operationController: controller,
-              profile: profile,
+              profile: pesos
+                  ? BusinessProfile(
+                      profileId: profile.profileId,
+                      businessName: 'Prueba',
+                      currencyCode: 'COP',
+                      moneyScale: 0,
+                      timezone: 'America/Bogota',
+                      createdAtUtc: profile.createdAtUtc,
+                    )
+                  : profile,
             ),
           ),
         ),
@@ -147,6 +157,54 @@ void main() {
       },
     );
   }
+  testWidgets('treasury sums fractional balances across destinations', (
+    tester,
+  ) async {
+    store.accounts[0] = const TreasuryAccount(
+      id: 'cash',
+      name: 'Caja',
+      role: TreasuryAccountRole.cash,
+      balanceMinor: 100000,
+      cents: 76,
+    );
+    store.accounts[1] = const TreasuryAccount(
+      id: 'nequi',
+      name: 'Nequi',
+      role: TreasuryAccountRole.nequi,
+      balanceMinor: 50000,
+      cents: 76,
+    );
+    await open(tester, pesos: true);
+    expect(balance(tester, 'nequi'), 'COP 50.000,76');
+    expect(balance(tester, 'total'), 'COP 130.001,52');
+    expect(balance(tester, 'potential'), 'COP 180.001,52');
+    expect(balance(tester, 'net'), 'COP 180.001,52');
+  });
+  testWidgets('whole peso account accepts exact card fees', (tester) async {
+    store.accounts.add(
+      const TreasuryAccount(
+        id: 'card',
+        name: 'Datáfono',
+        role: TreasuryAccountRole.card,
+        balanceMinor: 100000,
+      ),
+    );
+    await open(tester, pesos: true);
+    await tap(tester, find.byKey(const Key('treasury-transfer')));
+    expect(find.byKey(const Key('card-fee')), findsNothing);
+    await choose(tester, 'treasury-operation-source', 'Datáfono');
+    await choose(tester, 'treasury-operation-destination', 'Caja');
+
+    await enter(tester, 'treasury-operation-amount', '40000');
+    await enter(tester, 'card-fee', '1547,243');
+    await submit(tester);
+    expect(store.preparedCommands, isEmpty);
+    await enter(tester, 'card-fee', '1547,24');
+    expect(find.textContaining('Recibe: COP 38.452,76'), findsOneWidget);
+    await submit(tester);
+    expect(store.preparedCommands.single.feeMinor, 1548);
+    expect(store.preparedCommands.single.feeDelta, -76);
+  });
   testWidgets(
     'card transfer requires a fee and previews the net in pesos or percent',
     (tester) async {

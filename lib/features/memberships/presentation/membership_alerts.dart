@@ -15,13 +15,11 @@ class MembershipAlerts extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final expiring = members
-        .where(
-          (m) =>
-              m.ends != null &&
-              !m.ends!.isAfter(membershipDay(now).add(const Duration(days: 3))),
-        )
-        .toList();
+    final today = membershipDay(now);
+    final expiring = members.where((member) {
+      final days = member.ends?.difference(today).inDays;
+      return days != null && days >= -1 && days <= 3;
+    }).toList();
     final birthdays =
         members.where((m) => m.birthdayNoticeAt(now) != null).toList()
           ..sort((a, b) {

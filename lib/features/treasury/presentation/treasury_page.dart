@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../../core/presentation/financial_total.dart';
 
 import '../../inventory/presentation/inventory_widgets.dart';
+import 'settlement_money.dart';
 import '../../workspace/domain/business_profile.dart';
 import '../application/treasury_controller.dart';
 import '../application/treasury_operation_controller.dart';
@@ -76,9 +77,9 @@ class _TreasuryPageState extends State<TreasuryPage> {
 
   String _money(int value) => inventoryMoney(value, widget.profile);
 
-  String _aggregateMoney(int Function() calculate) {
+  String _aggregateMoney(int Function() calculate, int cents) {
     try {
-      return _money(calculate());
+      return settlementMoney(calculate(), cents, widget.profile);
     } on TreasuryValidationException {
       return 'Fuera de rango';
     }
@@ -161,7 +162,11 @@ class _TreasuryPageState extends State<TreasuryPage> {
                 keyName: 'cash',
                 title: 'Caja',
                 subtitle: 'Efectivo disponible',
-                amount: data.cashMinor,
+                formattedAmount: settlementMoney(
+                  data.cashMinor,
+                  data.centsFor(TreasuryAccountRole.cash),
+                  widget.profile,
+                ),
                 icon: Icons.payments_outlined,
                 width: width,
               ),
@@ -169,7 +174,11 @@ class _TreasuryPageState extends State<TreasuryPage> {
                 keyName: 'nequi',
                 title: 'Nequi',
                 subtitle: 'Saldo registrado',
-                amount: data.nequiMinor,
+                formattedAmount: settlementMoney(
+                  data.nequiMinor,
+                  data.centsFor(TreasuryAccountRole.nequi),
+                  widget.profile,
+                ),
                 icon: Icons.phone_android_outlined,
                 width: width,
               ),
@@ -193,7 +202,11 @@ class _TreasuryPageState extends State<TreasuryPage> {
                 keyName: 'reserve',
                 title: 'Caja mayor',
                 subtitle: 'Reserva independiente',
-                amount: data.reserveMinor,
+                formattedAmount: settlementMoney(
+                  data.reserveMinor,
+                  data.centsFor(TreasuryAccountRole.reserve),
+                  widget.profile,
+                ),
                 icon: Icons.savings_outlined,
                 width: width,
               ),
@@ -225,7 +238,11 @@ class _TreasuryPageState extends State<TreasuryPage> {
                     keyName: 'total',
                     title: 'Total disponible',
                     subtitle: 'Caja + Nequi + Caja mayor',
-                    amount: data.totalAvailableMinor,
+                    formattedAmount: settlementMoney(
+                      data.totalAvailableMinor,
+                      data.availableCents,
+                      widget.profile,
+                    ),
                     icon: Icons.account_balance_wallet_outlined,
                     width: totalWidth,
                   ),
@@ -235,6 +252,7 @@ class _TreasuryPageState extends State<TreasuryPage> {
                     subtitle: 'Disponible + Deudas + Datáfono',
                     formattedAmount: _aggregateMoney(
                       () => data.totalPotentialMinor,
+                      data.availableCents,
                     ),
                     icon: Icons.receipt_long_outlined,
                     width: totalWidth,
@@ -243,7 +261,10 @@ class _TreasuryPageState extends State<TreasuryPage> {
                     keyName: 'net',
                     title: 'Total',
                     subtitle: 'Total potencial − Inversión',
-                    formattedAmount: _aggregateMoney(() => data.totalMinor),
+                    formattedAmount: _aggregateMoney(
+                      () => data.totalMinor,
+                      data.availableCents,
+                    ),
                     icon: Icons.account_balance_outlined,
                     width: totalWidth,
                   ),
@@ -267,7 +288,11 @@ class _TreasuryPageState extends State<TreasuryPage> {
                     keyName: 'other-${account.id}',
                     title: account.name,
                     subtitle: 'Saldo registrado',
-                    amount: account.balanceMinor,
+                    formattedAmount: settlementMoney(
+                      account.balanceMinor,
+                      account.cents,
+                      widget.profile,
+                    ),
                     icon: Icons.account_balance_outlined,
                     width: width,
                   ),
@@ -450,9 +475,9 @@ class _TreasuryPageState extends State<TreasuryPage> {
                         DataCell(_limitedText(movement.accountName, 180)),
                         DataCell(
                           _limitedText(
-                            movement.feeMinor == 0
+                            movement.feeMinor == 0 && movement.feeDelta == 0
                                 ? movement.concept
-                                : '${movement.concept} · Comisión de tarjeta ${_money(movement.feeMinor)}',
+                                : '${movement.concept} · Comisión de tarjeta ${settlementMoney(movement.feeMinor, movement.feeDelta, widget.profile)}',
                             300,
                           ),
                         ),
@@ -463,8 +488,12 @@ class _TreasuryPageState extends State<TreasuryPage> {
                             children: [
                               Text(
                                 movement.amountMinor < 0
-                                    ? _money(movement.amountMinor)
-                                    : '+${_money(movement.amountMinor)}',
+                                    ? settlementMoney(
+                                        movement.amountMinor,
+                                        movement.amountDelta,
+                                        widget.profile,
+                                      )
+                                    : '+${settlementMoney(movement.amountMinor, movement.amountDelta, widget.profile)}',
                                 style: TextStyle(
                                   color: movement.amountMinor < 0
                                       ? const Color(0xFFA83131)

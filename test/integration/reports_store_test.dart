@@ -109,6 +109,50 @@ void main() {
   }
 
   test(
+    'fractional payouts carry cents per destination without duplicate charges',
+    () async {
+      await app.close();
+      app = await AppDatabase.open(path: inMemoryDatabasePath);
+      await fixture(app, moneyScale: 0);
+      final ops = SqliteTreasuryOperationStore(app, synthetic: true);
+      await ops.ensureDefaults();
+      await sell('terminal', method: 'DATAFONO');
+      final treasury = SqliteTreasuryStore(app);
+      final before = await treasury.load();
+      String id(String name) =>
+          before.accounts.singleWhere((a) => a.name == name).id;
+      for (final (key, fee, delta, whole, cents) in [
+        ('first', 1548, -76, 3452, 76),
+        ('second', 1547, 24, 6905, 52),
+      ]) {
+        final c = TreasuryOperationCommand(
+          commandId: key,
+          kind: TreasuryOperationKind.transfer,
+          sourceAccountId: id('Datáfono'),
+          destinationAccountId: id('Nequi'),
+          amountMinor: 5000,
+          feeMinor: fee,
+          feeDelta: delta,
+          reason: 'Transferencia',
+          occurredAtUtc: at.add(const Duration(days: 1)),
+        );
+        await ops.prepare(c);
+        await ops.confirmPrepared(key);
+        await ops.confirmPrepared(key);
+        final after = await treasury.load();
+        expect(after.nequiMinor, whole);
+        expect(after.availableCents, cents);
+        expect(
+          (await ops.load()).accounts
+              .singleWhere((a) => a.name == 'Nequi')
+              .cents,
+          cents,
+        );
+      }
+    },
+    timeout: const Timeout(Duration(minutes: 2)),
+  );
+  test(
     'card settlement posts net and commission once in the month received',
     () async {
       final ops = SqliteTreasuryOperationStore(app, synthetic: true);
