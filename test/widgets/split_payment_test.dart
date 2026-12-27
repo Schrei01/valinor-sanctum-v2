@@ -72,6 +72,42 @@ void main() {
           await t.ensureVisible(split);
           await t.tap(split);
           await settle();
+          final save = find.byKey(const Key('split-save'));
+          final cash = find.byKey(
+            const ValueKey('split-amount-quick-default:EFECTIVO'),
+          );
+          void checkPending(String amount, {bool enabled = false}) {
+            expect(find.text('Total por asignar: COP $amount'), findsOneWidget);
+            expect(
+              t.widget<FilledButton>(save).onPressed,
+              enabled ? isNotNull : isNull,
+            );
+          }
+
+          for (final id in [
+            'quick-default:EFECTIVO',
+            'quick-default:NEQUI',
+            'quick-default:DATAFONO',
+            'quick-debt',
+          ]) {
+            expect(
+              t
+                  .widget<TextField>(find.byKey(ValueKey('split-amount-$id')))
+                  .controller!
+                  .text,
+              '0',
+            );
+          }
+          checkPending('30.000');
+          await t.enterText(cash, '2000');
+          await t.pump();
+          checkPending('28.000');
+          await t.enterText(cash, '');
+          await t.pump();
+          checkPending('30.000');
+          await t.enterText(cash, '-10');
+          await t.pump();
+          expect(t.widget<FilledButton>(save).onPressed, isNull);
           await t.enterText(
             find.byKey(const ValueKey('split-amount-quick-default:EFECTIVO')),
             '10000',
@@ -80,6 +116,8 @@ void main() {
             find.byKey(const ValueKey('split-amount-quick-default:NEQUI')),
             '5000',
           );
+          await t.pump();
+          checkPending('15.000');
           await t.tap(find.text('Enviar restante a Deudas'));
           await settle();
           expect(
@@ -91,6 +129,7 @@ void main() {
                 .text,
             '15.000',
           );
+          checkPending('0', enabled: true);
           await t.tap(find.byKey(const Key('split-save')));
           await settle();
           expect(
@@ -149,16 +188,13 @@ void main() {
           expect(find.byKey(ValueKey('quick-split-$line')), findsNothing);
           await t.tap(find.byKey(ValueKey('quick-split-account-$account')));
           await settle();
-          await t.enterText(
-            find.byKey(const ValueKey('split-amount-quick-default:EFECTIVO')),
-            '11000',
-          );
-          await t.tap(find.byKey(const Key('split-save')));
+          checkPending('0', enabled: true);
+          expect(t.widget<TextField>(cash).controller!.text, '10.000');
+          await t.enterText(cash, '11000');
           await settle();
+          checkPending('-1.000');
           expect(
-            find.text(
-              'La suma debe coincidir exactamente con el total de la cuenta.',
-            ),
+            find.text('Los pagos superan el total de la cuenta.'),
             findsOneWidget,
           );
           await t.tap(find.text('Cancelar'));
