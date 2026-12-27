@@ -50,7 +50,7 @@ class _EventsPageState extends State<EventsPage> {
       c.dispose();
     }
     for (final p in _products) {
-      p.quantity.dispose();
+      p.dispose();
     }
     super.dispose();
   }
@@ -117,7 +117,7 @@ class _EventsPageState extends State<EventsPage> {
       _quote = null;
       _quoteError = null;
       for (final p in _products) {
-        p.quantity.dispose();
+        p.dispose();
       }
       _products.clear();
     });
@@ -384,7 +384,9 @@ class _EventsPageState extends State<EventsPage> {
                         onPressed: locked || _products.length >= 100
                             ? null
                             : () {
-                                setState(() => _products.add(_ProductRow()));
+                                final row = _ProductRow();
+                                _products.add(row);
+                                row.productFocus.requestFocus();
                                 _changed();
                               },
                         icon: const Icon(Icons.add),
@@ -528,41 +530,82 @@ class _EventsPageState extends State<EventsPage> {
           children: [
             SizedBox(
               width: c.maxWidth < 400 ? c.maxWidth : 360,
-              child: DropdownButtonFormField<String>(
-                key: ValueKey('event-product-$index-${row.id}'),
-                initialValue: row.id,
-                isExpanded: true,
-                decoration: const InputDecoration(
-                  labelText: 'Producto del catálogo',
-                ),
-                items: [
-                  if (row.id != null && !products.any((p) => p.id == row.id))
-                    DropdownMenuItem(
-                      value: row.id,
-                      enabled: false,
-                      child: const Text('Producto no disponible'),
-                    ),
-                  for (final p in products.where(
+              child: Autocomplete<CatalogProduct>(
+                focusNode: row.productFocus,
+                textEditingController: row.search,
+                optionsViewOpenDirection: OptionsViewOpenDirection.mostSpace,
+                displayStringForOption: (p) =>
+                    '${p.name} · ${stock[p.id]} disponibles',
+                optionsBuilder: (value) {
+                  final query = value.text.trim().toLowerCase();
+                  return products.where(
                     (p) =>
-                        p.id == row.id || !_products.any((r) => r.id == p.id),
-                  ))
-                    DropdownMenuItem(
-                      value: p.id,
-                      child: Text(
-                        '${p.name} · ${stock[p.id]} disponibles',
-                        overflow: TextOverflow.ellipsis,
+                        !_products.any(
+                          (other) => other != row && other.id == p.id,
+                        ) &&
+                        (p.name.toLowerCase().contains(query) ||
+                            (p.sku?.toLowerCase().contains(query) ?? false)),
+                  );
+                },
+                fieldViewBuilder: (context, controller, focus, submit) =>
+                    TextFormField(
+                      key: ValueKey('event-product-$index'),
+                      controller: controller,
+                      focusNode: focus,
+
+                      enabled: !locked,
+                      decoration: InputDecoration(
+                        labelText: 'Producto del catálogo',
+                        hintText: 'Buscar por nombre o SKU',
+                        suffixIcon: row.id == null
+                            ? const Icon(Icons.search)
+                            : IconButton(
+                                tooltip: 'Cambiar producto',
+                                icon: const Icon(Icons.clear),
+                                onPressed: locked
+                                    ? null
+                                    : () {
+                                        controller.clear();
+                                        row.id = null;
+                                        _changed();
+                                        focus.requestFocus();
+                                      },
+                              ),
                       ),
-                    ),
-                ],
-                onChanged: locked
-                    ? null
-                    : (v) {
-                        row.id = v;
-                        _changed();
+                      onEditingComplete: () {},
+                      onFieldSubmitted: (_) => submit(),
+                      onChanged: (_) {
+                        if (row.id != null) {
+                          row.id = null;
+                          _changed();
+                        }
                       },
-                validator: (v) => v == null || !products.any((p) => p.id == v)
-                    ? 'Selecciona un producto disponible.'
-                    : null,
+                      validator: (_) => !products.any((p) => p.id == row.id)
+                          ? 'Selecciona un producto disponible.'
+                          : null,
+                    ),
+                onSelected: (product) {
+                  if (locked ||
+                      _products.any(
+                        (other) => other != row && other.id == product.id,
+                      )) {
+                    return;
+                  }
+                  row.id = product.id;
+                  _changed();
+                  WidgetsBinding.instance.addPostFrameCallback((_) {
+                    if (!mounted ||
+                        !_products.contains(row) ||
+                        row.id != product.id) {
+                      return;
+                    }
+                    row.quantityFocus.requestFocus();
+                    row.quantity.selection = TextSelection(
+                      baseOffset: 0,
+                      extentOffset: row.quantity.text.length,
+                    );
+                  });
+                },
               ),
             ),
             SizedBox(
@@ -570,6 +613,7 @@ class _EventsPageState extends State<EventsPage> {
               child: TextFormField(
                 key: ValueKey('event-quantity-$index'),
                 controller: row.quantity,
+                focusNode: row.quantityFocus,
                 inputFormatters: [
                   const GroupedNumberFormatter(integerOnly: true),
                 ],
@@ -593,7 +637,7 @@ class _EventsPageState extends State<EventsPage> {
                   ? null
                   : () {
                       setState(() => _products.removeAt(index));
-                      row.quantity.dispose();
+                      row.dispose();
                       _changed();
                     },
               icon: const Icon(Icons.close),
@@ -631,4 +675,13 @@ class _EventsPageState extends State<EventsPage> {
 class _ProductRow {
   String? id;
   final quantity = TextEditingController(text: '1');
+  final quantityFocus = FocusNode();
+  final productFocus = FocusNode();
+  final search = TextEditingController();
+  void dispose() {
+    quantityFocus.dispose();
+    productFocus.dispose();
+    search.dispose();
+    quantity.dispose();
+  }
 }

@@ -2,7 +2,9 @@
 
 Los cambios se entregan en ramas `codex/<incremento>` mediante Pull Requests. Antes del merge deben pasar las pruebas completas de GitHub y, para incrementos de la app, el propietario debe revisar Desarrollo. [Flujo Git vigente](docs/90-flujo-git-pull-requests.md).
 
-**Desarrollo actual 0.68.0** inicia los repartos nuevos en cero. En Ventas, «Total por asignar» se actualiza al escribir y solo permite guardar el reparto cuando queda en cero. Al editar una división guardada se recuperan los importes anteriores.
+**Desarrollo actual 0.69.0** permite buscar productos por nombre o SKU en Eventos, elegir con flechas y Enter y escribir la cantidad directamente.
+
+**Desarrollo 0.68.0** inicia los repartos nuevos en cero. En Ventas, «Total por asignar» se actualiza al escribir y solo permite guardar el reparto cuando queda en cero. Al editar una división guardada se recuperan los importes anteriores.
 
 **Desarrollo 0.67.1** muestra el aviso de membresía desde tres días antes del vencimiento hasta el día siguiente inclusive, según la fecha de Bogotá. El historial y los avisos de cumpleaños se conservan.
 

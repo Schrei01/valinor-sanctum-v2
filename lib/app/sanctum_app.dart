@@ -768,7 +768,7 @@ class _Sidebar extends StatelessWidget {
                   ),
                   SizedBox(height: 6),
                   Text(
-                    isProduction ? 'Versión 1.22.0' : 'Versión 0.68.0',
+                    isProduction ? 'Versión 1.22.0' : 'Versión 0.69.0',
                     style: TextStyle(color: Colors.white60, fontSize: 12),
                   ),
                 ],
