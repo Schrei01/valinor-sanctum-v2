@@ -27,7 +27,9 @@ class SplitPaymentDialog extends StatefulWidget {
 }
 
 class _SplitPaymentDialogState extends State<SplitPaymentDialog> {
-  late final totals = accountPaymentTotals(widget.account);
+  late final totals = widget.account.isPaymentSplit
+      ? accountPaymentTotals(widget.account)
+      : const <String, BigInt>{};
   late final options = widget.data.paymentOptions
       .where(
         (p) =>
@@ -55,15 +57,30 @@ class _SplitPaymentDialogState extends State<SplitPaymentDialog> {
     currency: widget.profile.currencyCode,
     scale: widget.profile.moneyScale,
   ).formatEsCo();
-  int value(String id) => Money.parseEsCo(
-    fields[id]!.text,
-    currency: widget.profile.currencyCode,
-    scale: widget.profile.moneyScale,
-  ).minorUnits;
-  List<QuickLinePaymentPart> parts() => [
-    for (final p in options)
-      if (value(p.id) != 0) QuickLinePaymentPart(p.id, value(p.id)),
-  ];
+  int value(String id) {
+    final input = fields[id]!.text.trim();
+    if (input.isEmpty) return 0;
+    final amount = Money.parseEsCo(
+      input,
+      currency: widget.profile.currencyCode,
+      scale: widget.profile.moneyScale,
+    ).minorUnits;
+    if (amount < 0) throw const FormatException('Usa importes positivos.');
+    return amount;
+  }
+
+  List<QuickLinePaymentPart> parts() {
+    final result = <QuickLinePaymentPart>[];
+    for (final p in options) {
+      final amount = value(p.id);
+      if (amount > 0) result.add(QuickLinePaymentPart(p.id, amount));
+    }
+    return result;
+  }
+
+  BigInt unassigned(List<QuickLinePaymentPart> selected) =>
+      selected.fold(total, (rest, p) => rest - BigInt.from(p.amountMinor));
+
   void remaining() {
     try {
       final other = options
@@ -83,13 +100,7 @@ class _SplitPaymentDialogState extends State<SplitPaymentDialog> {
   void save() {
     try {
       final selected = parts();
-      if (selected.isEmpty ||
-          selected.any((p) => p.amountMinor < 0) ||
-          selected.fold(
-                BigInt.zero,
-                (s, p) => s + BigInt.from(p.amountMinor),
-              ) !=
-              total) {
+      if (selected.isEmpty || unassigned(selected) != BigInt.zero) {
         throw const FormatException(
           'La suma debe coincidir exactamente con el total de la cuenta.',
         );
@@ -133,15 +144,17 @@ class _SplitPaymentDialogState extends State<SplitPaymentDialog> {
 
   @override
   Widget build(BuildContext context) {
-    BigInt? assigned;
+    BigInt? pending;
     try {
-      assigned = parts().fold<BigInt>(
-        BigInt.zero,
-        (s, p) => s + BigInt.from(p.amountMinor),
-      );
-    } catch (_) {
-      assigned = null;
+      pending = unassigned(parts());
+    } on FormatException {
+      pending = null;
+    } on RangeError {
+      pending = null;
     }
+    final exact = pending == BigInt.zero && total > BigInt.zero;
+    final invalid = pending == null || pending.abs() > Money.maxMinorUnits;
+    final excess = pending?.isNegative ?? false;
     final person = widget.data.debtors
         .where((p) => p.id == widget.account.debtorId)
         .firstOrNull;
@@ -190,8 +203,16 @@ class _SplitPaymentDialogState extends State<SplitPaymentDialog> {
               ),
               const SizedBox(height: 12),
               Text(
-                'Total asignado: ${assigned == null || assigned.abs() > Money.maxMinorUnits ? 'Revisa los importes' : inventoryMoney(assigned.toInt(), widget.profile)}',
+                'Total por asignar: ${invalid ? 'Revisa los importes' : inventoryMoney(pending.toInt(), widget.profile)}',
+                style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.bold,
+                  color: invalid || excess
+                      ? Theme.of(context).colorScheme.error
+                      : null,
+                ),
               ),
+              if (excess && !invalid)
+                const Text('Los pagos superan el total de la cuenta.'),
               if (error != null)
                 Padding(
                   padding: const EdgeInsets.only(top: 8),
@@ -213,7 +234,7 @@ class _SplitPaymentDialogState extends State<SplitPaymentDialog> {
         ),
         FilledButton(
           key: const Key('split-save'),
-          onPressed: save,
+          onPressed: exact ? save : null,
           child: const Text('Guardar reparto'),
         ),
       ],
