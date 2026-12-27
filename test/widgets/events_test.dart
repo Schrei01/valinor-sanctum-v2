@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:valinor_sanctum_2/app/sanctum_app.dart';
@@ -203,6 +204,91 @@ void main() {
       },
     );
   }
+  testWidgets(
+    'search prizes by name and SKU, select with arrows or Enter and edit quantity',
+    (tester) async {
+      final store = FakeEventsStore();
+      store.inventory = InventorySnapshot(
+        categories: const [],
+        suppliers: const [],
+        receipts: const [],
+        products: const [
+          CatalogProduct(
+            id: 'a',
+            name: 'Booster Magic',
+            sku: 'MTG1',
+            listPriceMinor: 100,
+          ),
+          CatalogProduct(id: 'b', name: 'Booster Yugi', listPriceMinor: 200),
+          CatalogProduct(id: 'c', name: 'Booster agotado', listPriceMinor: 200),
+        ],
+        stock: const [
+          StockPosition(productId: 'a', quantity: 3, totalCostMinor: 100),
+          StockPosition(productId: 'b', quantity: 4, totalCostMinor: 200),
+        ],
+      );
+      await mount(tester, store);
+      await tester.enterText(find.byKey(const Key('event-name')), 'Liga');
+      await tester.enterText(find.byKey(const Key('event-minimum')), '3');
+      await tester.enterText(find.byKey(const Key('event-pvp')), '1000');
+      final add = find.byKey(const Key('event-add-product'));
+      await tester.tap(add);
+      await tester.pumpAndSettle();
+      final first = find.byKey(const Key('event-product-0'));
+      expect(
+        tester
+            .widget<EditableText>(
+              find.descendant(of: first, matching: find.byType(EditableText)),
+            )
+            .focusNode
+            .hasFocus,
+        isTrue,
+      );
+      await tester.enterText(first, 'oOsT');
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Booster agotado'), findsNothing);
+      expect(find.text('Booster Magic · 3 disponibles'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      final qty = tester.widget<TextFormField>(
+        find.byKey(const Key('event-quantity-0')),
+      );
+      expect(
+        tester
+            .widget<EditableText>(
+              find.descendant(
+                of: find.byKey(const Key('event-quantity-0')),
+                matching: find.byType(EditableText),
+              ),
+            )
+            .focusNode
+            .hasFocus,
+        isTrue,
+      );
+      expect(qty.controller!.selection.textInside(qty.controller!.text), '1');
+      tester.testTextInput.enterText('2');
+      await tester.pumpAndSettle();
+      await tester.tap(add);
+      await tester.pumpAndSettle();
+      final second = find.byKey(const Key('event-product-1'));
+      await tester.enterText(second, 'booster');
+      await tester.pumpAndSettle();
+      expect(find.text('Booster Yugi · 4 disponibles'), findsOneWidget);
+      await tester.enterText(second, 'mtg1');
+      await tester.pumpAndSettle();
+      expect(find.text('Booster Magic · 3 disponibles'), findsOneWidget);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle(const Duration(milliseconds: 400));
+      await tester.tap(find.byKey(const Key('event-create')));
+      await tester.pumpAndSettle();
+      expect(store.commands.single.products.map((p) => p.productId), [
+        'b',
+        'a',
+      ]);
+      expect(store.commands.single.products.first.quantity, 2);
+    },
+  );
   testWidgets('multiple prize rows and narrow layout stay usable', (
     tester,
   ) async {
