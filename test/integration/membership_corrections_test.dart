@@ -95,6 +95,41 @@ void main() {
   }
 
   test(
+    'a debtor without membership appears in Clients and can edit and enroll without a duplicate',
+    () async {
+      await app.database.delete(
+        'membership_profiles',
+        where: 'person_id=?',
+        whereArgs: [person],
+      );
+      final before = (await members.load())
+          .where((m) => m.personId == person)
+          .single;
+      expect(before.periodId, isNull);
+      expect(before.email, isEmpty);
+      await members.correctPerson(
+        CorrectMembershipPerson(
+          commandId: 'complete-client',
+          expected: before,
+          name: 'Cliente completo',
+          email: 'client@example.com',
+          birthDay: 2,
+          birthMonth: 3,
+        ),
+      );
+      expect(
+        (await members.load()).where((m) => m.personId == person).single.name,
+        'Cliente completo',
+      );
+      await enroll('new-membership');
+      expect((await member()).periodId, isNotNull);
+      expect(
+        await app.database.query('debtors', where: 'id=?', whereArgs: [person]),
+        hasLength(1),
+      );
+    },
+  );
+  test(
     'registered person name and birthday can be corrected before any enrollment',
     () async {
       final m = await member();

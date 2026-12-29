@@ -399,7 +399,7 @@ class _MembershipsPageState extends State<MembershipsPage> {
         runSpacing: 12,
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
-          Text('Membresías', style: Theme.of(context).textTheme.headlineMedium),
+          Text('Clientes', style: Theme.of(context).textTheme.headlineMedium),
           FilledButton.icon(
             onPressed: busy ? null : edit,
             icon: const Icon(Icons.person_add_outlined),
@@ -408,7 +408,7 @@ class _MembershipsPageState extends State<MembershipsPage> {
           IconButton(
             onPressed: busy ? null : reload,
             icon: const Icon(Icons.refresh),
-            tooltip: 'Actualizar membresías',
+            tooltip: 'Actualizar clientes',
           ),
         ],
       ),
@@ -430,7 +430,7 @@ class _MembershipsPageState extends State<MembershipsPage> {
         const Padding(
           padding: EdgeInsets.all(20),
           child: Text(
-            'Registra una persona y pulsa Inscribir para cobrar su mensualidad desde Ventas.',
+            'Registra clientes para usarlos en Ventas y Deudores. La mensualidad es opcional.',
           ),
         ),
       for (final m in members.where(

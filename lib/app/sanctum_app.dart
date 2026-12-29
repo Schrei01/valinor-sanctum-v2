@@ -43,7 +43,7 @@ const _destinations = [
   (Icons.account_balance_outlined, 'Tesorería'),
   (Icons.event_outlined, 'Eventos'),
   (Icons.bar_chart_outlined, 'Reportes'),
-  (Icons.card_membership_outlined, 'Membresías'),
+  (Icons.card_membership_outlined, 'Clientes'),
   (Icons.admin_panel_settings_outlined, 'Administración'),
 ];
 
@@ -768,7 +768,7 @@ class _Sidebar extends StatelessWidget {
                   ),
                   SizedBox(height: 6),
                   Text(
-                    isProduction ? 'Versión 1.23.0' : 'Versión 0.69.0',
+                    isProduction ? 'Versión 1.23.0' : 'Versión 0.70.0',
                     style: TextStyle(color: Colors.white60, fontSize: 12),
                   ),
                 ],
