@@ -72,7 +72,7 @@ class SqliteMembershipStore
     DateTime atUtc,
   ) async {
     final profiles = await txn.rawQuery(
-      '''SELECT p.*,d.name FROM membership_profiles p JOIN debtors d ON d.id=p.person_id ORDER BY d.name COLLATE NOCASE''',
+      '''SELECT d.id person_id,coalesce(p.email,'') email,p.birth_day,p.birth_month,d.name FROM debtors d LEFT JOIN membership_profiles p ON p.person_id=d.id ORDER BY d.name COLLATE NOCASE''',
     );
     final profile = (await txn.query('app_profile')).single;
     final result = <Membership>[];
@@ -229,10 +229,14 @@ class SqliteMembershipStore
         .where((p) => p.personId == account.debtorId)
         .firstOrNull;
     if (person == null) {
-      fail('Completa primero los datos de la persona en Membresías.');
+      fail('Completa primero los datos de la persona en Clientes.');
     }
     final plans = <Map<String, Object?>>[];
     if (signup.isNotEmpty) {
+      await txn.insert('membership_profiles', {
+        'person_id': person.personId,
+        'email': '',
+      }, conflictAlgorithm: ConflictAlgorithm.ignore);
       final catalog = (await txn.query(
         'catalog_items',
         where: 'id=?',

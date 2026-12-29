@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import '../../../core/infrastructure/database/app_database.dart';
 import '../domain/membership.dart';
 import '../domain/membership_corrections.dart';
@@ -138,6 +139,10 @@ abstract final class SqliteMembershipCorrections {
         'ends': date(end),
       };
       if (jsonEncode(before) == jsonEncode(after)) return;
+      await txn.insert('membership_profiles', {
+        'person_id': current.personId,
+        'email': '',
+      }, conflictAlgorithm: ConflictAlgorithm.ignore);
       await txn.insert('membership_corrections', {
         'id': c.commandId,
         'person_id': current.personId,

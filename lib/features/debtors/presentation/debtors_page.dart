@@ -226,12 +226,25 @@ class _DebtorsPageState extends State<DebtorsPage> {
                 runSpacing: 12,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  FilledButton.icon(
-                    key: const Key('debtor-add'),
-                    onPressed: _locked ? null : () => _createOrOpening(data),
-                    icon: const Icon(Icons.person_add_alt_1),
-                    label: const Text('Registrar persona'),
+                  SizedBox(
+                    width: 300,
+                    child: DropdownMenu<String>(
+                      key: const Key('debtor-select-client'),
+                      width: 300,
+                      enableFilter: true,
+                      requestFocusOnTap: true,
+                      label: const Text('Seleccionar cliente'),
+                      enabled: !_locked,
+                      dropdownMenuEntries: [
+                        for (final p in data.debtors)
+                          DropdownMenuEntry(value: p.id, label: p.name),
+                      ],
+                      onSelected: (id) {
+                        if (id != null) _select(id);
+                      },
+                    ),
                   ),
+                  const Text('Registra y edita las personas desde Clientes.'),
                   SizedBox(
                     width: 300,
                     child: TextField(

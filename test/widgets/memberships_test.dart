@@ -240,7 +240,7 @@ void main() {
           onPeopleChanged: () => peopleChanges++,
         ),
       );
-      expect(find.text('Membresías'), findsOneWidget);
+      expect(find.text('Clientes'), findsOneWidget);
       expect(find.text('Inscribir en Ventas'), findsNothing);
       expect(find.text('Renovar en Ventas'), findsOneWidget);
       await capture('directory');

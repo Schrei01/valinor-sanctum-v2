@@ -47,8 +47,8 @@ void main() {
       expect(find.text('Cobros'), findsNothing);
       await t.tap(find.text('Deudores'));
       await t.pumpAndSettle();
-      expect(find.text('Persona del módulo'), findsOneWidget);
-      expect(find.text('Registrar persona'), findsOneWidget);
+      expect(find.byKey(const Key('debtor-person-person')), findsOneWidget);
+      expect(find.text('Registrar persona'), findsNothing);
       expect(t.takeException(), isNull);
       await t.pumpWidget(const SizedBox());
       c.dispose();
@@ -225,7 +225,7 @@ void main() {
           const DebtorSummary(id: 'ana', name: 'Ana', balanceMinor: 100),
         );
         await open(t, size: Size(width, 1000));
-        await tap(t, find.text('Ana'));
+        await tap(t, find.byKey(const Key('debtor-person-ana')));
         await tap(t, find.byKey(const Key('debtor-add-loan')));
         expect(find.text('Préstamo a Ana'), findsOneWidget);
         await tap(t, find.byKey(const Key('debtor-loan-confirm')));
@@ -265,7 +265,7 @@ void main() {
         const DebtorSummary(id: 'ana', name: 'Ana', balanceMinor: 100),
       );
       await open(t);
-      await tap(t, find.text('Ana'));
+      await tap(t, find.byKey(const Key('debtor-person-ana')));
       await tap(t, find.byKey(const Key('debtor-add-loan')));
       await enter(t, 'debtor-loan-amount', '10000');
       await tap(t, find.text('Cancelar'));
@@ -416,124 +416,25 @@ void main() {
     },
   );
 
-  for (final width in [1120.0, 400.0]) {
-    testWidgets(
-      'register suggests paid and blocked people and opens the original account at $width',
-      (t) async {
-        store.legacy = 0;
-        store.people.add(
-          const DebtorSummary(
-            id: 'paid',
-            name: 'Ana anterior',
-            balanceMinor: 0,
-            isActive: false,
-          ),
-        );
-        store.payments.add(
-          DebtorPayment(
-            id: 'old-payment',
-            debtorId: 'paid',
-            nameSnapshot: 'Ana anterior',
-            amountMinor: 10000,
-            occurredAtUtc: DateTime.utc(2026, 10, 20),
-            paymentLabel: 'Efectivo',
-          ),
-        );
-        await open(t, size: Size(width, 1100));
-        expect(find.byKey(const Key('debtor-person-paid')), findsNothing);
-        await tap(t, find.byKey(const Key('debtor-add')));
-        await enter(t, 'debtor-name', 'Ana');
-        expect(find.text('Ana anterior'), findsOneWidget);
-        await tap(t, find.text('Ana anterior'));
-        expect(find.byKey(const Key('debtor-existing-person')), findsOneWidget);
-        expect(find.byKey(const Key('debtor-initial-amount')), findsNothing);
-        expect(find.text('Ver cuenta'), findsOneWidget);
-        await tap(t, find.byKey(const Key('debtor-create-confirm')));
-        expect(find.byType(AlertDialog), findsNothing);
-        expect(find.text('Ana anterior'), findsOneWidget);
-        expect(find.text('Habilitar fiado'), findsOneWidget);
-        expect(find.textContaining('COP 100,00 · Efectivo'), findsOneWidget);
-        expect(store.people.single.id, 'paid');
-        expect(store.people.single.isActive, isFalse);
-        expect(store.inputs, isEmpty);
-        expect(store.confirmed, isEmpty);
-        expect(t.takeException(), isNull);
-      },
-    );
-  }
-
-  testWidgets(
-    'exact normalized name reuses the account; editing it to a new name still allows registration',
-    (t) async {
-      store.people.add(
-        const DebtorSummary(
-          id: 'existing',
-          name: 'Ana anterior',
-          balanceMinor: 10000,
-        ),
-      );
-      await open(t);
-      await tap(t, find.byKey(const Key('debtor-add')));
-      await enter(t, 'debtor-name', '  ANA   ANTERIOR  ');
-      expect(find.text('Ver cuenta'), findsOneWidget);
-      expect(find.byKey(const Key('debtor-initial-amount')), findsNothing);
-      await tap(t, find.byKey(const Key('debtor-create-confirm')));
-      expect(store.inputs, isEmpty);
-      expect(
-        t.widget<Text>(find.byKey(const Key('debtor-balance'))).data,
-        'COP 100,00',
-      );
-      await tap(t, find.byKey(const Key('debtor-add')));
-      await enter(t, 'debtor-name', 'Ana');
-      await tap(t, find.text('Ana anterior').last);
-      await enter(t, 'debtor-name', 'Persona nueva');
-      expect(find.text('Ver cuenta'), findsNothing);
-      expect(find.byKey(const Key('debtor-initial-amount')), findsOneWidget);
-      await tap(t, find.byKey(const Key('debtor-create-confirm')));
-      expect(store.people, hasLength(2));
-      expect(store.inputs.single.kind, 'create');
-      expect(store.inputs.single.name, 'Persona nueva');
-      expect(store.inputs.single.amountMinor, 0);
-      expect(t.takeException(), isNull);
-    },
-  );
-
-  testWidgets(
-    'register person with zero debt and keep history after blocking fiado',
-    (t) async {
-      await open(t);
-      await tap(t, find.text('Registrar persona').first);
-      await enter(t, 'debtor-name', 'Ana sintética');
-      await tap(t, find.byKey(const Key('debtor-create-confirm')));
-      expect(store.people.single.name, 'Ana sintética');
-      expect(store.inputs.single.amountMinor, 0);
-      expect(find.byKey(const Key('debtor-balance')), findsOneWidget);
-      await tap(t, find.text('Bloquear fiado'));
-      await tap(t, find.text('Confirmar'));
-      expect(store.people.single.isActive, isFalse);
-      expect(find.text('Habilitar fiado'), findsOneWidget);
-      expect(t.takeException(), isNull);
-    },
-  );
-  testWidgets('previous debt requires explicit source before saving', (
+  testWidgets('existing clients can be selected without creating debtors', (
     t,
   ) async {
-    await open(t);
-    await tap(t, find.text('Registrar persona').first);
-    await enter(t, 'debtor-name', 'Luis sintético');
-    await enter(t, 'debtor-initial-amount', '100');
-    await tap(t, find.byKey(const Key('debtor-create-confirm')));
-    expect(store.inputs, isEmpty);
-    expect(find.text('Indica si ya estaba incluida.'), findsOneWidget);
-    await tap(t, find.byKey(const Key('debtor-initial-source')));
-    await tap(t, find.text('Ya incluida en la cartera anterior').last);
-    await tap(t, find.byKey(const Key('debtor-create-confirm')));
-    expect(
-      store.inputs.single.previousSource,
-      PreviousDebtSource.includedInLegacy,
+    store.people.add(
+      const DebtorSummary(
+        id: 'paid',
+        name: 'Ana anterior',
+        balanceMinor: 0,
+        isActive: false,
+      ),
     );
-    expect(store.people.single.balanceMinor, 10000);
-    expect(t.takeException(), isNull);
+    await open(t);
+    expect(find.byKey(const Key('debtor-add')), findsNothing);
+    expect(find.text('Registrar persona'), findsNothing);
+    await tap(t, find.byKey(const Key('debtor-select-client')));
+    await tap(t, find.text('Ana anterior').last);
+    expect(find.byKey(const Key('debtor-balance')), findsOneWidget);
+    expect(store.inputs, isEmpty);
+    expect(store.people, hasLength(1));
   });
   testWidgets(
     'partial transfer abono and full cash payment update person and history',
@@ -565,10 +466,6 @@ void main() {
       expect(store.people.single.balanceMinor, 0);
       expect(store.confirmed, hasLength(2));
       expect(find.byKey(const Key('debtor-person-ana')), findsNothing);
-      await tap(t, find.byKey(const Key('debtor-add')));
-      await enter(t, 'debtor-name', 'Ana');
-      await tap(t, find.text('Ana sintética').last);
-      await tap(t, find.byKey(const Key('debtor-create-confirm')));
       expect(store.confirmed, hasLength(2));
       expect(store.payments, hasLength(2));
       expect(store.people.single.balanceMinor, 0);
